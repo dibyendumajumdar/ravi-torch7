@@ -163,27 +163,25 @@ end
 
 -- Decomposing a specific square matrix.
 addTestVariations(tests, 'qrSquare', function(testOpts)
-  return function(testOpts)
-    local tensorFunc = testOpts.tensorFunc
-    local a = tensorFunc{{1, 2, 3}, {4, 5, 6}, {7, 8, 9}}
-    local expected_q = tensorFunc{
-        {-1.230914909793328e-01,  9.045340337332914e-01,
-         4.082482904638621e-01},
-        {-4.923659639173310e-01,  3.015113445777629e-01,
-         -8.164965809277264e-01},
-        {-8.616404368553292e-01, -3.015113445777631e-01,
-         4.082482904638634e-01},
-    }
-    local expected_r = tensorFunc{
-        {-8.124038404635959e+00, -9.601136296387955e+00,
-         -1.107823418813995e+01},
-        { 0.000000000000000e+00,  9.045340337332926e-01,
-         1.809068067466585e+00},
-        { 0.000000000000000e+00,  0.000000000000000e+00,
-         -8.881784197001252e-16},
-    }
-    checkQRWithExpected(testOpts, a,  expected_q, expected_r)
-  end
+  local tensorFunc = testOpts.tensorFunc
+  local a = tensorFunc{{1, 2, 3}, {4, 5, 6}, {7, 8, 9}}
+  local expected_q = tensorFunc{
+      {-1.230914909793328e-01,  9.045340337332914e-01,
+       4.082482904638621e-01},
+      {-4.923659639173310e-01,  3.015113445777629e-01,
+       -8.164965809277264e-01},
+      {-8.616404368553292e-01, -3.015113445777631e-01,
+       4.082482904638634e-01},
+  }
+  local expected_r = tensorFunc{
+      {-8.124038404635959e+00, -9.601136296387955e+00,
+       -1.107823418813995e+01},
+      { 0.000000000000000e+00,  9.045340337332926e-01,
+       1.809068067466585e+00},
+      { 0.000000000000000e+00,  0.000000000000000e+00,
+       -8.881784197001252e-16},
+  }
+  checkQRWithExpected(testOpts, a,  expected_q, expected_r)
 end, {doubleTensorOnly=true})
 
 -- Decomposing a specific (wide) rectangular matrix.
