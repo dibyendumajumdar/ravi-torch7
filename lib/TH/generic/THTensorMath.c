@@ -879,6 +879,9 @@ void THTensor_(mul)(THTensor *r_, THTensor *t, real value)
 
 void THTensor_(div)(THTensor *r_, THTensor *t, real value)
 {
+#if !defined(TH_REAL_IS_FLOAT) && !defined(TH_REAL_IS_DOUBLE) && !defined(TH_REAL_IS_HALF)
+  THArgCheck(value != 0, 3, "division by zero");
+#endif
   THTensor_(resizeAs)(r_, t);
   int64_t r_Size = THTensor_(nElement)(r_);
   int r_Contig = THTensor_(isContiguous)(r_);
@@ -1009,6 +1012,9 @@ void THTensor_(rshift)(THTensor *r_, THTensor *t, real value)
 
 void THTensor_(fmod)(THTensor *r_, THTensor *t, real value)
 {
+#if !defined(TH_REAL_IS_FLOAT) && !defined(TH_REAL_IS_DOUBLE) && !defined(TH_REAL_IS_HALF)
+  THArgCheck(value != 0, 3, "division by zero");
+#endif
   THTensor_(resizeAs)(r_, t);
   int64_t r_Size = THTensor_(nElement)(r_);
   int r_Contig = THTensor_(isContiguous)(r_);
@@ -1053,6 +1059,9 @@ void THTensor_(fmod)(THTensor *r_, THTensor *t, real value)
 
 void THTensor_(remainder)(THTensor *r_, THTensor *t, real value)
 {
+#if !defined(TH_REAL_IS_FLOAT) && !defined(TH_REAL_IS_DOUBLE) && !defined(TH_REAL_IS_HALF)
+  THArgCheck(value != 0, 3, "division by zero");
+#endif
   THTensor_(resizeAs)(r_, t);
   int64_t r_Size = THTensor_(nElement)(r_);
   int r_Contig = THTensor_(isContiguous)(r_);

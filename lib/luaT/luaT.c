@@ -384,15 +384,15 @@ int64_t luaT_checklong(lua_State *L, int idx)
 
 int64_t luaT_tolong(lua_State *L, int idx)
 {
-#if LUA_VERSION_NUM == 503
-  if (sizeof(lua_Integer) >= sizeof(int64_t) || sizeof(lua_Number) <= sizeof(lua_Integer)) {
-    return (int64_t)lua_tointeger(L, idx);
-  } else {
-    return (int64_t)lua_tonumber(L, idx);
-  }
-#else
-  return (int64_t)lua_tonumber(L, idx);
+#if LUA_VERSION_NUM >= 503
+  /* lua_tointeger() returns 0 if the number has a fractional part,
+   but we want such a number to be truncated */
+  int isnum;
+  lua_Integer n = lua_tointegerx(L, idx, &isnum);
+  if (isnum)
+    return (int64_t)n;
 #endif
+  return (int64_t)lua_tonumber(L, idx);
 }
 
 void luaT_pushinteger(lua_State *L, ptrdiff_t n)

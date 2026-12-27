@@ -3966,6 +3966,39 @@ function torchtest.indexTableFloat()
    end
 end
 
+function torchtest.fractionalArgs()
+   -- fractional numbers must be truncated when an integer is needed
+   local function same(x, expected, msg)
+      mytester:assertTableEq(x:totable(), expected, msg)
+   end
+   for _, new in ipairs{torch.ByteTensor, torch.CharTensor, torch.ShortTensor, torch.IntTensor, torch.LongTensor} do
+      same(new(2):fill(2.5), {2,2}, 'fill')
+      same(new{10,20}:add(2.5), {12,22}, 'add')
+      same(new{10,20}:mul(1.5), {10,20}, 'mul')
+      same(new{10,20}:div(2.5), {5,10}, 'div')
+      same(new{10,21}:fmod(2.5), {0,1}, 'fmod')
+      same(new{10,21}:remainder(2.5), {0,1}, 'remainder')
+      same(new{1,2,3}:gt(1.5), {0,1,1}, 'gt')
+      same(new{0,1,2,3}:clamp(1.5,2.5), {1,1,2,2}, 'clamp')
+      for _, name in ipairs{'div', 'fmod', 'remainder'} do
+         for _, zero in ipairs{0, 0.5} do
+            local x = new{10,20}
+            mytester:assert(not pcall(x[name], x, zero), name .. ' by zero must raise an error')
+         end
+      end
+   end
+   same(torch.IntTensor(1):fill(-2.5), {-2}, 'negative')
+   same(torch.LongTensor(1):fill(math.maxinteger or 2^53), {math.maxinteger or 2^53}, 'large integer')
+   mytester:asserteq(torch.eye(5/2):size(1), 2, 'eye')
+   mytester:asserteq(torch.linspace(0,1,5/2):size(1), 2, 'linspace')
+   mytester:asserteq(torch.randperm(7/2):size(1), 3, 'randperm')
+   local r = torch.random(7/2)
+   mytester:assert(r >= 1 and r <= 3, 'random')
+   local gen = torch.Generator()
+   torch.manualSeed(gen, 3.5)
+   mytester:asserteq(torch.initialSeed(gen), 3, 'manualSeed')
+end
+
 function torchtest.testheaptracking()
   local oldheaptracking = torch._heaptracking
   if oldheaptracking == nil then

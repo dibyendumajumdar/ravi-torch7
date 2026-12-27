@@ -148,12 +148,12 @@ for _,typename in ipairs({"uint8_t", "int8_t", "int16_t", "int32_t", "int64_t"})
 
       check = function(arg, idx)
                  -- we allow floats here as in some cases e.g. torch.seed() the
-                 -- input can be floating point - we will convert to int anyway later
+                 -- input can be floating point - luaT_tolong() truncates it
                  return string.format("lua_isnumber(L, %d)", idx)
               end,
 
       read = function(arg, idx)
-                return string.format("arg%d = (%s)lua_tointeger(L, %d);", arg.i, typename, idx)
+                return string.format("arg%d = (%s)luaT_tolong(L, %d);", arg.i, typename, idx)
              end,
 
       init = function(arg)
