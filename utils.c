@@ -183,10 +183,19 @@ static int torch_getnumcores(lua_State *L)
   return 1;
 }
 
+/* The handlers below are given the state that installed them, but they must use the
+   state of the running coroutine. Otherwise an error would skip any pcall() in it */
+static lua_State *runningState(void *data)
+{
+  lua_State *L = luaT_getrunning();
+  return L ? L : data;
+}
+
 static void luaTorchGCFunction(void *data)
 {
-  lua_State *L = data;
+  lua_State *L = runningState(data);
   lua_gc(L, LUA_GCCOLLECT, 0);
+  luaT_setrunning(L); /* finalizers may have changed it */
 }
 
 static int torch_setheaptracking(lua_State *L)
@@ -205,18 +214,19 @@ static int torch_setheaptracking(lua_State *L)
 
 static void luaTorchErrorHandlerFunction(const char *msg, void *data)
 {
-  lua_State *L = data;
+  lua_State *L = runningState(data);
   luaL_error(L, "%s", msg);
 }
 
 static void luaTorchArgErrorHandlerFunction(int argNumber, const char *msg, void *data)
 {
-  lua_State *L = data;
+  lua_State *L = runningState(data);
   luaL_argcheck(L, 0, argNumber, msg);
 }
 
 static int torch_updateerrorhandlers(lua_State *L)
 {
+  luaT_setrunning(L);
   THSetErrorHandler(luaTorchErrorHandlerFunction, L);
   THSetArgErrorHandler(luaTorchArgErrorHandlerFunction, L);
   return 0;

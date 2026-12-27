@@ -2,7 +2,10 @@
 
 int torch_Generator_new(lua_State *L)
 {
-  THGenerator *gen = THGenerator_new();
+  THGenerator *gen;
+
+  luaT_setrunning(L);
+  gen = THGenerator_new();
   luaT_pushudata(L, gen, torch_Generator);
   return 1;
 }

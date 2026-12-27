@@ -61,6 +61,12 @@ LUAT_API const char* luaT_newlocalmetatable(lua_State *L, const char *tname, con
 LUAT_API const char* luaT_newmetatable(lua_State *L, const char *tname, const char *parenttname,
                                        lua_CFunction constructor, lua_CFunction destructor, lua_CFunction factory);
 
+/* The Lua state (i.e. the coroutine) that is running torch code in this thread.
+   It is updated when a torch object is accessed. Functions that can raise a TH error
+   before that, or after calling back into Lua, must call luaT_setrunning() */
+LUAT_API void luaT_setrunning(lua_State *L);
+LUAT_API lua_State* luaT_getrunning(void);
+
 LUAT_API int luaT_pushmetatable(lua_State *L, const char *tname);
 
 LUAT_API const char* luaT_typenameid(lua_State *L, const char *tname);

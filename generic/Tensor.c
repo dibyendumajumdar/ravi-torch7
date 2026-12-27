@@ -86,6 +86,7 @@ static int torch_Tensor_(new)(lua_State *L)
   ptrdiff_t storageOffset;
   THLongStorage *size, *stride;
 
+  luaT_setrunning(L);
   if(lua_type(L, 1) == LUA_TTABLE)
   {
     ptrdiff_t i, j;
@@ -1170,6 +1171,7 @@ static int torch_Tensor_(apply)(lua_State *L)
                   lua_pushvalue(L, 2);
                   luaG_(pushreal)(L, *tensor_data);
                   lua_call(L, 1, 1);
+                  luaT_setrunning(L);
                   if(lua_isnumber(L, 3))
                   {
                     *tensor_data = luaG_(checkreal)(L, 3);
@@ -1196,6 +1198,7 @@ static int torch_Tensor_(map)(lua_State *L)
                   luaG_(pushreal)(L, *tensor_data);
                   luaG_(pushreal)(L, *src_data);
                   lua_call(L, 2, 1);
+                  luaT_setrunning(L);
                   if(lua_isnumber(L, 4))
                   {
                     *tensor_data = luaG_(checkreal)(L, 4);
@@ -1224,6 +1227,7 @@ static int torch_Tensor_(map2)(lua_State *L)
                   luaG_(pushreal)(L, *src1_data);
                   luaG_(pushreal)(L, *src2_data);
                   lua_call(L, 3, 1);
+                  luaT_setrunning(L);
                   if(lua_isnumber(L, 5))
                   {
                     *tensor_data = luaG_(checkreal)(L, 5);
@@ -1241,7 +1245,10 @@ static int torch_Tensor_(map2)(lua_State *L)
 
 static int torch_Tensor_(factory)(lua_State *L)
 {
-  THTensor *tensor = THTensor_(new)();
+  THTensor *tensor;
+
+  luaT_setrunning(L);
+  tensor = THTensor_(new)();
   luaT_pushudata(L, tensor, torch_Tensor);
   return 1;
 }

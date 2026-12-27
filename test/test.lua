@@ -4068,6 +4068,48 @@ function torchtest.percentInErrorMessage()
    mytester:assert(msg:find('no%such%dfile', 1, true) ~= nil, 'the message must contain the name')
 end
 
+function torchtest.errorInCoroutine()
+   -- an error must be caught by a pcall() in the coroutine that raised it
+   local x = torch.zeros(2)
+   local failing = {
+      index = function() return x[5] end,
+      constructor = function() return torch.Tensor{{1,2},{3}} end,
+      new = function() return torch.DoubleTensor.new{{1,2},{3}} end,
+      file = function() return torch.DiskFile('no_such_file', 'r') end,
+      pipe = function() return torch.PipeFile('no_such_command', 'x') end,
+      random = function() return torch.random(-1) end,
+      math = function() return torch.mm(x, x) end,
+   }
+   for name, f in pairs(failing) do
+      local caught
+      local co = coroutine.create(function()
+         caught = not pcall(f)
+         coroutine.yield('yielded')
+         return 'finished'
+      end)
+      local ok, value = coroutine.resume(co)
+      mytester:assert(ok and caught and value == 'yielded', 'error in coroutine: ' .. name)
+      -- the main program must not be affected by the suspended coroutine
+      mytester:assert(not pcall(f), 'error while coroutine is suspended: ' .. name)
+      ok, value = coroutine.resume(co)
+      mytester:assert(ok and value == 'finished', 'coroutine must continue: ' .. name)
+      -- nor by a coroutine that doesn't exist anymore
+      co = nil
+      collectgarbage()
+      mytester:assert(not pcall(f), 'error after coroutine: ' .. name)
+   end
+   -- the callback runs torch code in another coroutine, then the caller raises an error
+   local function callback()
+      coroutine.wrap(function() return x:clone():sum() end)()
+      collectgarbage()
+      return 'not a number'
+   end
+   mytester:assert(not pcall(x.apply, x, callback), 'error after apply callback')
+   mytester:assert(not pcall(x.map, x, x, callback), 'error after map callback')
+   mytester:assert(not pcall(x.map2, x, x, x, callback), 'error after map2 callback')
+   mytester:asserteq(x:sum(), 0, 'tensor must still be usable')
+end
+
 function torchtest.testheaptracking()
   local oldheaptracking = torch._heaptracking
   if oldheaptracking == nil then

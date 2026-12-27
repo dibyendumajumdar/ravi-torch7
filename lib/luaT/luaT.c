@@ -4,6 +4,22 @@
 
 #include "luaT.h"
 
+#if defined(_MSC_VER)
+static __declspec( thread ) lua_State *luaT_running = NULL;
+#else
+static __thread lua_State *luaT_running = NULL;
+#endif
+
+void luaT_setrunning(lua_State *L)
+{
+  luaT_running = L;
+}
+
+lua_State* luaT_getrunning(void)
+{
+  return luaT_running;
+}
+
 void* luaT_alloc(lua_State *L, ptrdiff_t size)
 {
   void *ptr;
@@ -162,6 +178,7 @@ const char* luaT_newlocalmetatable(lua_State *L, const char *tname, const char *
 
 int luaT_pushmetatable(lua_State *L, const char *tname)
 {
+  luaT_running = L;
   lua_getfield(L, LUA_REGISTRYINDEX, tname);
   if(lua_isnil(L, -1))
   {
@@ -282,6 +299,7 @@ static int luaT_iscdata(lua_State *L, int ud)
 
 const char* luaT_typename(lua_State *L, int ud)
 {
+  luaT_running = L;
 #if 0
   if(luaT_iscdata(L, ud))
     return luaT_cdataname(L, ud, NULL);
@@ -316,6 +334,7 @@ void luaT_pushudata(lua_State *L, void *udata, const char *tname)
 void *luaT_toudata(lua_State *L, int ud, const char *tname)
 {
   void **p = lua_touserdata(L, ud);
+  luaT_running = L;
   if(p != NULL) /* value is a userdata? */
   {
     if(!luaT_pushmetatable(L, tname))
@@ -1355,6 +1374,7 @@ MT_DECLARE_OPERATOR(len, luaL_error(L, "%s has no length operator", luaT_typenam
 /* constructor metatable methods */
 int luaT_cmt__call(lua_State *L)
 {
+  luaT_running = L;
   if(!lua_istable(L, 1))
     luaL_error(L, "internal error in __call: not a constructor table");
 

@@ -229,7 +229,10 @@ static int torch_Storage_(totable)(lua_State *L)
 
 static int torch_Storage_(factory)(lua_State *L)
 {
-  THStorage *storage = THStorage_(new)();
+  THStorage *storage;
+
+  luaT_setrunning(L);
+  storage = THStorage_(new)();
   luaT_pushudata(L, storage, torch_Storage);
   return 1;
 }

@@ -5,7 +5,10 @@ static int torch_PipeFile_new(lua_State *L)
   const char *name = luaL_checkstring(L, 1);
   const char *mode = luaL_optstring(L, 2, "r");
   int isQuiet = luaT_optboolean(L, 3, 0);
-  THFile *self = THPipeFile_new(name, mode, isQuiet);
+  THFile *self;
+
+  luaT_setrunning(L);
+  self = THPipeFile_new(name, mode, isQuiet);
 
   luaT_pushudata(L, self, "torch.PipeFile");
   return 1;
