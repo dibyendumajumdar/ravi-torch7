@@ -108,8 +108,7 @@ function tests.test_warning_msg()
   torch.class('Bar', foo)
 
   local obj = foo.Bar()
-  local tensor = torch.Tensor()
-  obj.data = tensor:cdata() -- pick something NOT writable
+  obj.data = coroutine.create(function() end) -- pick something NOT writable
 
   local file = torch.MemoryFile('rw'):binary()
   local ok, _ = pcall(torch.File.writeObject, file, obj)
