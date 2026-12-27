@@ -19,7 +19,6 @@ static THGenerator* THGenerator_newUnseeded()
   self->gen_state.left = 1;
   self->gen_state.seeded = 0;
   self->gen_state.normal_is_valid = 0;
-  new (&self->mutex) std::mutex();
   return self;
 }
 
@@ -39,7 +38,6 @@ THGenerator* THGenerator_copy(THGenerator *self, THGenerator *from)
 
 void THGenerator_free(THGenerator *self)
 {
-  self->mutex.~mutex();
   THFree(self);
 }
 

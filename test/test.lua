@@ -3999,6 +3999,20 @@ function torchtest.fractionalArgs()
    mytester:asserteq(torch.initialSeed(gen), 3, 'manualSeed')
 end
 
+function torchtest.randomAfterError()
+   -- the generator must remain usable after an error in a random function
+   local gen = torch.Generator()
+   local function check(name, f)
+      mytester:assert(not pcall(f), name .. ' must raise an error')
+      mytester:asserteq(torch.rand(gen, 3):size(1), 3, 'rand after error in ' .. name)
+   end
+   check('bernoulli', function() torch.Tensor(3):bernoulli(gen, torch.FloatTensor(4):fill(0.5)) end)
+   check('normal', function() torch.Tensor(3):normal(gen, 0, -1) end)
+   check('geometric', function() torch.Tensor(3):geometric(gen, 2) end)
+   check('multinomial', function() torch.multinomial(gen, torch.zeros(3), 2) end)
+   check('setRNGState', function() torch.setRNGState(gen, torch.ByteTensor(3)) end)
+end
+
 function torchtest.testheaptracking()
   local oldheaptracking = torch._heaptracking
   if oldheaptracking == nil then
