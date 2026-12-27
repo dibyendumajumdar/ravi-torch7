@@ -794,9 +794,9 @@ static int torch_Tensor_(__newindex__)(lua_State *L)
     for(dim = 0; dim < ndims; dim++)
     {
       lua_rawgeti(L, 2, dim+1);
-      if(lua_isinteger(L, -1))
+      if(lua_isnumber(L, -1))
       {
-        int64_t z = lua_tointeger(L, -1)-1;
+        int64_t z = (int64_t)lua_tonumber(L, -1)-1;
         lua_pop(L, 1);
         if (z < 0) z = tensor->size[cdim] + z + 1;
         THArgCheck((z >= 0) && (z < tensor->size[cdim]), 2, "index out of bound");
@@ -813,8 +813,8 @@ static int torch_Tensor_(__newindex__)(lua_State *L)
         int64_t start = 0;
         int64_t end = tensor->size[cdim]-1;
         lua_rawgeti(L, -1, 1);
-        if(lua_isinteger(L, -1)) {
-          start = lua_tointeger(L, -1)-1;
+        if(lua_isnumber(L, -1)) {
+          start = (int64_t)lua_tonumber(L, -1)-1;
           end = start;
         }
         lua_pop(L, 1);
@@ -822,8 +822,8 @@ static int torch_Tensor_(__newindex__)(lua_State *L)
         THArgCheck((start >= 0) && (start < tensor->size[cdim]), 2, "start index out of bound");
 
         lua_rawgeti(L, -1, 2);
-        if(lua_isinteger(L, -1)) {
-          end = lua_tointeger(L, -1)-1;
+        if(lua_isnumber(L, -1)) {
+          end = (int64_t)lua_tonumber(L, -1)-1;
         }
         lua_pop(L, 2);
         if (end < 0) end = tensor->size[cdim] + end + 1;
@@ -957,9 +957,9 @@ static int torch_Tensor_(__index__)(lua_State *L)
     for(dim = 0; dim < ndims; dim++)
     {
       lua_rawgeti(L, 2, dim+1);
-      if(lua_isinteger(L, -1))
+      if(lua_isnumber(L, -1))
       {
-        int64_t z = lua_tointeger(L, -1)-1;
+        int64_t z = (int64_t)lua_tonumber(L, -1)-1;
         lua_pop(L, 1);
         if (z < 0) z = tensor->size[cdim] + z + 1;
         THArgCheck((z >= 0) && (z < tensor->size[cdim]), 2, "index out of bound");
@@ -976,7 +976,7 @@ static int torch_Tensor_(__index__)(lua_State *L)
         int64_t end = tensor->size[cdim]-1;
         lua_rawgeti(L, -1, 1);
         if(lua_isnumber(L, -1)) {
-          start = lua_tonumber(L, -1)-1;
+          start = (int64_t)lua_tonumber(L, -1)-1;
           end = start;
         }
         lua_pop(L, 1);
@@ -985,7 +985,7 @@ static int torch_Tensor_(__index__)(lua_State *L)
 
         lua_rawgeti(L, -1, 2);
         if(lua_isnumber(L, -1)) {
-          end = lua_tonumber(L, -1)-1;
+          end = (int64_t)lua_tonumber(L, -1)-1;
         }
         lua_pop(L, 2);
         if (end < 0) end = tensor->size[cdim] + end + 1;

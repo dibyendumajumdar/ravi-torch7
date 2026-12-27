@@ -3939,6 +3939,33 @@ function torchtest.nonzero()
 
 end
 
+function torchtest.indexTableFloat()
+   -- a float with an integral value (e.g. the result of a division) must work as an index
+   local function same(x, expected, msg)
+      mytester:assertTableEq(x:contiguous():view(-1):totable(), expected, msg)
+   end
+   for _, new in ipairs{torch.DoubleTensor, torch.LongTensor} do
+      local x = new{1,2,3,4}
+      mytester:asserteq(x[{4/2}], 2, 'read with float index')
+      same(x[{{4/2,6/2}}], {2,3}, 'read with float range')
+      x[{4/2}] = 0
+      same(x, {1,0,3,4}, 'write with float index')
+      x = new{1,2,3,4}
+      x[{{4/2,6/2}}] = 0
+      same(x, {1,0,0,4}, 'write with float range')
+      x = new{1,2,3,4}
+      x[{{2,6/2}}] = 0
+      same(x, {1,0,0,4}, 'write with mixed range')
+      x = new{{1,2},{3,4}}
+      mytester:asserteq(x[{2/2,2}], 2, '2d read with float index')
+      same(x[{4/2,{}}], {3,4}, '2d read of a row with float index')
+      x[{2/2,2}] = 0
+      same(x, {1,0,3,4}, '2d write with float index')
+      x[{{},4/2}] = new{7,8}
+      same(x, {1,7,3,8}, '2d copy with float index')
+   end
+end
+
 function torchtest.testheaptracking()
   local oldheaptracking = torch._heaptracking
   if oldheaptracking == nil then
