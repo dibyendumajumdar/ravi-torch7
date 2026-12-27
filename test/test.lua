@@ -9,6 +9,11 @@ local precision
 local loadstring = loadstring or load
 local unpack = unpack or table.unpack
 
+-- These functions are not available by default in Lua 5.4 and later
+math.sinh = math.sinh or function(x) return (math.exp(x) - math.exp(-x)) / 2 end
+math.cosh = math.cosh or function(x) return (math.exp(x) + math.exp(-x)) / 2 end
+math.tanh = math.tanh or function(x) return math.sinh(x) / math.cosh(x) end
+
 local function maxdiff(x,y)
    local d = x-y
    if x:type() == 'torch.DoubleTensor' or x:type() == 'torch.FloatTensor' then
@@ -843,7 +848,7 @@ function torchtest.lshift()
    local res1 = m1:clone()
 
    local q = 2
-   local f = math.pow(2, q)
+   local f = 2^q
    res1[{ {},3 }]:lshift(q)
 
    local res2 = m1:clone()
@@ -878,7 +883,7 @@ function torchtest.rshift()
    local res1 = m1:clone()
 
    local q = 2
-   local f = math.pow(2, q)
+   local f = 2^q
    res1[{ {},3 }]:rshift(q)
 
    local res2 = m1:clone()
@@ -1193,7 +1198,7 @@ function torchtest.pow() -- [res] torch.pow([res,] x)
    local res1 = torch.pow(m1[{ 4,{} }], 3)
    local res2 = res1:clone():zero()
    for i = 1,res1:size(1) do
-      res2[i] = math.pow(m1[4][i], 3)
+      res2[i] = m1[4][i]^3
    end
    local err = res1:clone():zero()
    -- find absolute error
@@ -1214,7 +1219,7 @@ function torchtest.pow() -- [res] torch.pow([res,] x)
    local res1 = torch.pow(m1[{ {}, 4 }], 3)
    local res2 = res1:clone():zero()
    for i = 1,res1:size(1) do
-      res2[i] = math.pow(m1[i][4], 3)
+      res2[i] = m1[i][4]^3
    end
    local err = res1:clone():zero()
    -- find absolute error
@@ -1236,7 +1241,7 @@ function torchtest.pow() -- [res] torch.pow([res,] x)
    local res1 = torch.pow(3, m1[{ 4,{} }])
    local res2 = res1:clone():zero()
    for i = 1,res1:size(1) do
-      res2[i] = math.pow(3, m1[4][i])
+      res2[i] = 3^m1[4][i]
    end
    local err = res1:clone():zero()
    -- find absolute error
@@ -1257,7 +1262,7 @@ function torchtest.pow() -- [res] torch.pow([res,] x)
    local res1 = torch.pow(3, m1[{ {}, 4 }])
    local res2 = res1:clone():zero()
    for i = 1,res1:size(1) do
-      res2[i] = math.pow(3, m1[i][4])
+      res2[i] = 3^m1[i][4]
    end
    local err = res1:clone():zero()
    -- find absolute error
@@ -1577,7 +1582,7 @@ function torchtest.cpow()  -- [res] torch.cpow([res,] tensor1, tensor2)
    for i = 1,sm1:size(1) do
       for j = 1, sm1:size(2) do
          local idx1d = (((i-1)*sm1:size(1)))+j
-         res2[i][j] = math.pow(sm1[i][j], sm2[idx1d])
+         res2[i][j] = sm1[i][j]^sm2[idx1d]
       end
    end
    local err = res1:clone():zero()
@@ -1608,7 +1613,7 @@ function torchtest.cpow()  -- [res] torch.cpow([res,] tensor1, tensor2)
    for i = 1,sm1:size(1) do
       for j = 1, sm1:size(2) do
          local idx1d = (((i-1)*sm1:size(1)))+j
-         res2[i][j] = math.pow(sm1[i][j],sm2[idx1d])
+         res2[i][j] = sm1[i][j]^sm2[idx1d]
       end
    end
    local err = res1:clone():zero()

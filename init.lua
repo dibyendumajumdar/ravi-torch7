@@ -31,8 +31,8 @@ function torch.packageLuaPath(name)
       end
       return ret
    end
-   for path in string.gmatch(package.path, "[^;]+") do
-      path = string.gsub(path, "%?", name)
+   for template in string.gmatch(package.path, "[^;]+") do
+      local path = string.gsub(template, "%?", name)
       local f = io.open(path)
       if f then
          f:close()

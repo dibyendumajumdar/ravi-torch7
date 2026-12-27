@@ -61,7 +61,7 @@ local function Storage__printformat(self)
          if expMax > 5 or expMax < 0 then
             format = "%SZ.4f"
             sz = 7
-            scale = math.pow(10, expMax-1)
+            scale = 10^(expMax-1)
          else
             format = "%SZ.4f"
             if expMax == 0 then

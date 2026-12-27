@@ -235,8 +235,8 @@ end, {doubleTensorOnly=true})
 addTestVariations(tests, 'randomMediumQR', function(testOpts)
   for x = 0, 10 do
     for y = 0, 10 do
-      local m = math.pow(2, x)
-      local n = math.pow(2, y)
+      local m = 2^x
+      local n = 2^y
       local x = torch.rand(m, n)
       checkQR(testOpts, x:typeAs(testOpts.tensorFunc()))
     end
