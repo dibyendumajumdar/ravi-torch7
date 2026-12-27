@@ -1077,19 +1077,68 @@ int luaT_lua_pointer(lua_State *L)
   return 0;
 }
 
+#if LUA_VERSION_NUM >= 502
+/* Since Lua 5.2 the environment of a function is its _ENV upvalue. Returns the
+ index of that upvalue, or 0 if the function does not have it */
+static int luaT_envupvalue(lua_State *L, int func)
+{
+  const char *name;
+  int i;
+  for(i = 1; (name = lua_getupvalue(L, func, i)) != NULL; i++)
+  {
+    lua_pop(L, 1); /* the value */
+    if(strcmp(name, "_ENV") == 0)
+      return i;
+  }
+  return 0;
+}
+#endif
+
 int luaT_lua_setenv(lua_State *L)
 {
-  if(!lua_isfunction(L, 1) && !lua_isuserdata(L, 1))
+  if(!lua_isfunction(L, 1) && lua_type(L, 1) != LUA_TUSERDATA)
     luaL_typerror(L, 1, "function or userdata");
   luaL_checktype(L, 2, LUA_TTABLE);
+#if LUA_VERSION_NUM >= 502
+  if(lua_isfunction(L, 1))
+  {
+    int idx;
+    if(lua_iscfunction(L, 1))
+      luaL_error(L, "cannot set the environment of a C function");
+    idx = luaT_envupvalue(L, 1);
+    if(idx > 0) /* otherwise the function doesn't use its environment */
+    {
+      /* other functions may share the upvalue, so replace it by a new one,
+       which we get from a new chunk: _ENV is always its first upvalue */
+      if(luaL_loadstring(L, "") != 0)
+        lua_error(L);
+      lua_upvaluejoin(L, 1, idx, -1, 1);
+      lua_pushvalue(L, 2);
+      lua_setupvalue(L, 1, idx);
+    }
+    return 0;
+  }
+#endif
+  lua_settop(L, 2);
   lua_setuservalue(L, 1);
   return 0;
 }
 
 int luaT_lua_getenv(lua_State *L)
 {
-  if(!lua_isfunction(L, 1) && !lua_isuserdata(L, 1))
+  if(!lua_isfunction(L, 1) && lua_type(L, 1) != LUA_TUSERDATA)
     luaL_typerror(L, 1, "function or userdata");
+#if LUA_VERSION_NUM >= 502
+  if(lua_isfunction(L, 1))
+  {
+    int idx = luaT_envupvalue(L, 1);
+    if(idx > 0)
+      lua_getupvalue(L, 1, idx);
+    else
+      lua_pushglobaltable(L);
+    return 1;
+  }
+#endif
   lua_getuservalue(L, 1);
   if (lua_isnil(L, -1))
     lua_newtable(L);

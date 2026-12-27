@@ -4038,6 +4038,30 @@ function torchtest.randomLongRange()
    mytester:assert(x:min() >= 0, 'random LongTensor values must not be negative')
 end
 
+function torchtest.functionEnvironment()
+   local function getx() return x_in_env end
+   local function gety() return x_in_env end
+   mytester:assert(torch.getenv(getx) == _G, 'initial environment')
+   local env = {x_in_env=42}
+   torch.setenv(getx, env)
+   mytester:assert(torch.getenv(getx) == env, 'getenv after setenv')
+   mytester:asserteq(getx(), 42, 'function must use its new environment')
+   mytester:asserteq(gety(), nil, 'other functions must not be affected')
+   -- functions that don't use the environment used to corrupt memory
+   for i = 1,1000 do
+      local f = loadstring('local a = ... ; return function() return a end')(i)
+      pcall(torch.setenv, f, {i})
+      torch.getenv(f)
+      mytester:asserteq(f(), i, 'upvalue must not change')
+   end
+   pcall(torch.setenv, print, {})
+   mytester:asserteq(type(torch.getenv(print)), 'table', 'environment of a C function')
+   collectgarbage()
+   local file = torch.MemoryFile()
+   torch.setenv(file, env)
+   mytester:assert(torch.getenv(file) == env, 'environment of an userdata')
+end
+
 function torchtest.testheaptracking()
   local oldheaptracking = torch._heaptracking
   if oldheaptracking == nil then
