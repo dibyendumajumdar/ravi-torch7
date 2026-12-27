@@ -206,7 +206,7 @@ static int torch_setheaptracking(lua_State *L)
 static void luaTorchErrorHandlerFunction(const char *msg, void *data)
 {
   lua_State *L = data;
-  luaL_error(L, msg);
+  luaL_error(L, "%s", msg);
 }
 
 static void luaTorchArgErrorHandlerFunction(int argNumber, const char *msg, void *data)

@@ -4062,6 +4062,12 @@ function torchtest.functionEnvironment()
    mytester:assert(torch.getenv(file) == env, 'environment of an userdata')
 end
 
+function torchtest.percentInErrorMessage()
+   local ok, msg = pcall(torch.DiskFile, 'no%such%dfile', 'r')
+   mytester:assert(not ok, 'opening a missing file must fail')
+   mytester:assert(msg:find('no%such%dfile', 1, true) ~= nil, 'the message must contain the name')
+end
+
 function torchtest.testheaptracking()
   local oldheaptracking = torch._heaptracking
   if oldheaptracking == nil then
