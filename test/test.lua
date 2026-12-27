@@ -4031,6 +4031,13 @@ function torchtest.fileFloatArgs()
    f:close()
 end
 
+function torchtest.randomLongRange()
+   -- must use all 63 bits, also on platforms where a C long has 32 bits
+   local x = torch.LongTensor(1000):random()
+   mytester:assert(x:max() > 2^32, 'random LongTensor values are too small')
+   mytester:assert(x:min() >= 0, 'random LongTensor values must not be negative')
+end
+
 function torchtest.testheaptracking()
   local oldheaptracking = torch._heaptracking
   if oldheaptracking == nil then
