@@ -71,9 +71,9 @@ IMPLEMENT_TORCH_FILE_FUNC(close)
     }                                                                   \
     else if(narg == 2)                                                  \
     {                                                                   \
-      if(lua_isinteger(L, 2))                                            \
+      if(lua_isnumber(L, 2))                                             \
       {                                                                 \
-        ptrdiff_t size = lua_tointeger(L, 2);                           \
+        ptrdiff_t size = luaT_tolong(L, 2);                             \
         ptrdiff_t nread;                                                \
                                                                         \
         TH##TYPEC##Storage *storage = TH##TYPEC##Storage_newWithSize(size); \
@@ -133,9 +133,9 @@ IMPLEMENT_TORCH_FILE_FUNC(close)
     }                                                                   \
     else if(narg == 2)                                                  \
     {                                                                   \
-      if(lua_isinteger(L, 2))                                           \
+      if(lua_isnumber(L, 2))                                            \
       {                                                                 \
-        ptrdiff_t size = lua_tointeger(L, 2);                           \
+        ptrdiff_t size = luaT_tolong(L, 2);                             \
         ptrdiff_t nread;                                                \
                                                                         \
         TH##TYPEC##Storage *storage = TH##TYPEC##Storage_newWithSize(size); \
@@ -164,9 +164,9 @@ IMPLEMENT_TORCH_FILE_FUNC(close)
                                                                         \
     if(narg == 2)                                                       \
     {                                                                   \
-      if(lua_isinteger(L, 2))                                           \
+      if(lua_isnumber(L, 2))                                            \
       {                                                                 \
-        TYPE value = (TYPE) lua_tointeger(L, 2);                        \
+        TYPE value = (TYPE) luaT_tolong(L, 2);                          \
         THFile_write##TYPEC##Scalar(self, value);                       \
         return 0;                                                       \
       }                                                                 \

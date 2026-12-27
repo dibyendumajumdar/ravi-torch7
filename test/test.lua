@@ -4013,6 +4013,24 @@ function torchtest.randomAfterError()
    check('setRNGState', function() torch.setRNGState(gen, torch.ByteTensor(3)) end)
 end
 
+function torchtest.fileFloatArgs()
+   -- floats must be accepted by the integer read and write functions
+   for _, name in ipairs{'Byte', 'Char', 'Short', 'Int', 'Long'} do
+      local f = torch.MemoryFile():binary()
+      f['write' .. name](f, 6/2)
+      f['write' .. name](f, 4.5)
+      f:seek(1)
+      local s = f['read' .. name](f, 4/2)
+      mytester:assertTableEq(s:totable(), {3,4}, name)
+      f:close()
+   end
+   local f = torch.MemoryFile():binary()
+   f:writeDouble(1.5)
+   f:seek(1)
+   mytester:assertTableEq(f:readDouble(2/2):totable(), {1.5}, 'Double')
+   f:close()
+end
+
 function torchtest.testheaptracking()
   local oldheaptracking = torch._heaptracking
   if oldheaptracking == nil then
