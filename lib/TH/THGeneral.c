@@ -142,6 +142,13 @@ void THSetDefaultArgErrorHandler(THArgErrorHandlerFunction new_handler, void *da
 
 static __thread void (*torchGCFunction)(void *data) = NULL;
 static __thread void *torchGCData;
+static ptrdiff_t heapSize = 0;
+static __thread ptrdiff_t heapDelta = 0;
+static const ptrdiff_t heapMaxDelta = (ptrdiff_t)1e6; // limit to +/- 1MB before updating heapSize
+static const ptrdiff_t heapMinDelta = (ptrdiff_t)-1e6;
+static __thread ptrdiff_t heapSoftmax = (ptrdiff_t)3e8; // 300MB, adjusted upward dynamically
+static const double heapSoftmaxGrowthThresh = 0.8; // grow softmax if >80% max after GC
+static const double heapSoftmaxGrowthFactor = 1.4; // grow softmax by 40%
 
 /* Optional hook for integrating with a garbage-collected frontend.
  *
@@ -172,6 +179,59 @@ static ptrdiff_t getAllocSize(void *ptr) {
 #endif
 }
 
+static ptrdiff_t applyHeapDelta() {
+  ptrdiff_t oldHeapSize = THAtomicAddPtrdiff(&heapSize, heapDelta);
+#ifdef DEBUG
+  if (heapDelta > 0 && oldHeapSize > PTRDIFF_MAX - heapDelta)
+    THError("applyHeapDelta: heapSize(%td) + increased(%td) > PTRDIFF_MAX, heapSize overflow!", oldHeapSize, heapDelta);
+  if (heapDelta < 0 && oldHeapSize < PTRDIFF_MIN - heapDelta)
+    THError("applyHeapDelta: heapSize(%td) + decreased(%td) < PTRDIFF_MIN, heapSize underflow!", oldHeapSize, heapDelta);
+#endif
+  ptrdiff_t newHeapSize = oldHeapSize + heapDelta;
+  heapDelta = 0;
+  return newHeapSize;
+}
+
+/* (1) if the torch-allocated heap size exceeds the soft max, run GC
+ * (2) if post-GC heap size exceeds 80% of the soft max, increase the
+ *     soft max by 40%
+ */
+static void maybeTriggerGC(ptrdiff_t curHeapSize) {
+  if (torchGCFunction && curHeapSize > heapSoftmax) {
+    torchGCFunction(torchGCData);
+
+    // ensure heapSize is accurate before updating heapSoftmax
+    ptrdiff_t newHeapSize = applyHeapDelta();
+
+    if (newHeapSize > heapSoftmax * heapSoftmaxGrowthThresh) {
+      heapSoftmax = (ptrdiff_t)(heapSoftmax * heapSoftmaxGrowthFactor);
+    }
+  }
+}
+
+// hooks into the TH heap tracking
+void THHeapUpdate(ptrdiff_t size) {
+#ifdef DEBUG
+  if (size > 0 && heapDelta > PTRDIFF_MAX - size)
+    THError("THHeapUpdate: heapDelta(%td) + increased(%td) > PTRDIFF_MAX, heapDelta overflow!", heapDelta, size);
+  if (size < 0 && heapDelta < PTRDIFF_MIN - size)
+    THError("THHeapUpdate: heapDelta(%td) + decreased(%td) < PTRDIFF_MIN, heapDelta underflow!", heapDelta, size);
+#endif
+
+  heapDelta += size;
+
+  // batch updates to global heapSize to minimize thread contention
+  if (heapDelta < heapMaxDelta && heapDelta > heapMinDelta) {
+    return;
+  }
+
+  ptrdiff_t newHeapSize = applyHeapDelta();
+
+  if (size > 0) {
+    maybeTriggerGC(newHeapSize);
+  }
+}
+
 static void* THAllocInternal(ptrdiff_t size)
 {
   void *ptr;
@@ -194,6 +254,7 @@ static void* THAllocInternal(ptrdiff_t size)
     ptr = malloc(size);
   }
 
+  THHeapUpdate(getAllocSize(ptr));
   return ptr;
 }
 
@@ -234,6 +295,7 @@ void* THRealloc(void *ptr, ptrdiff_t size)
   if(size < 0)
     THError("$ Torch: invalid memory size -- maybe an overflow?");
 
+  ptrdiff_t oldSize = -getAllocSize(ptr);
   void *newptr = realloc(ptr, size);
 
   if(!newptr && torchGCFunction) {
@@ -244,11 +306,15 @@ void* THRealloc(void *ptr, ptrdiff_t size)
   if(!newptr)
     THError("$ Torch: not enough memory: you tried to reallocate %dGB. Buy new RAM!", size/1073741824);
 
+  // update heapSize only after successfully reallocated
+  THHeapUpdate(oldSize + getAllocSize(newptr));
+
   return newptr;
 }
 
 void THFree(void *ptr)
 {
+  THHeapUpdate(-getAllocSize(ptr));
   free(ptr);
 }
 

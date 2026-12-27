@@ -4028,6 +4028,30 @@ function torchtest.testheaptracking()
   torch.setheaptracking(oldheaptracking)
 end
 
+function torchtest.heapTrackingCollects()
+   -- memory used by tensors must trigger the garbage collector
+   local oldheaptracking = torch._heaptracking or false
+   torch.setheaptracking(true)
+   collectgarbage()
+   collectgarbage('stop') -- only heap tracking can trigger a collection
+   local alive = setmetatable({}, {__mode='k'})
+   local collected = false
+   for i = 1,100 do -- up to 1.6GB if nothing is collected
+      alive[torch.DoubleTensor(2*1024*1024)] = true
+      local count = 0
+      for _ in pairs(alive) do count = count + 1 end
+      if count < i then
+         collected = true
+         break
+      end
+   end
+   collectgarbage('restart')
+   alive = nil
+   collectgarbage()
+   torch.setheaptracking(oldheaptracking)
+   mytester:assert(collected, 'heap tracking must trigger garbage collection')
+end
+
 function torchtest.bernoulli()
   local size = torch.LongStorage{10, 10}
   local t = torch.ByteTensor(size)
