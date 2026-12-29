@@ -231,6 +231,112 @@ function torchtest.log2()
    testLogBase('log2', 2)
 end
 
+-- Checks an elementwise function against known values, for both float types,
+-- with and without a result tensor, in place, non-contiguous and on a number.
+local function testKnownValues(name, inputs, expected, tolDouble, tolFloat)
+   for _, tensorType in ipairs{'torch.DoubleTensor', 'torch.FloatTensor'} do
+      local tol = tensorType == 'torch.FloatTensor' and tolFloat or tolDouble
+      local x = torch.Tensor(inputs):type(tensorType)
+      local e = torch.Tensor(expected):type(tensorType)
+      local scale = torch.abs(e):add(1)
+      local function check(res, what)
+         mytester:asserteq(res:type(), tensorType, 'wrong result type in torch.' .. name)
+         mytester:assertlt(torch.abs(res - e):cdiv(scale):max(), tol,
+                           string.format('error in torch.%s - %s %s', name, what, tensorType))
+      end
+      check(torch[name](x), 'new result')
+      local res = x.new()
+      torch[name](res, x)
+      check(res, 'result given')
+      local y = x:clone()
+      mytester:assert(torch.pointer(y[name](y)) == torch.pointer(y), 'torch.' .. name .. ' in place should return self')
+      check(y, 'in place')
+      -- non-contiguous
+      local m = x.new(x:size(1), 3):fill(1)
+      m:select(2, 2):copy(x)
+      check(torch[name](m:select(2, 2)), 'non-contiguous')
+      m:select(2, 2)[name](m:select(2, 2))
+      check(m:select(2, 2), 'non-contiguous in place')
+      mytester:asserteq(m:select(2, 1):sum() + m:select(2, 3):sum(), 2 * x:size(1), 'torch.' .. name .. ' changed other elements')
+   end
+   for i = 1, #inputs do
+      mytester:assertlt(math.abs(torch[name](inputs[i]) - expected[i]) / (math.abs(expected[i]) + 1), tolDouble,
+                        string.format('error in torch.%s(%g)', name, inputs[i]))
+   end
+end
+
+function torchtest.expm1()
+   testKnownValues('expm1', {0, 1e-10, -1e-10, 1, -1, 5},
+                   {0, 1.00000000005e-10, -0.99999999995e-10, 1.718281828459045, -0.6321205588285577, 147.4131591025766},
+                   1e-14, 1e-6)
+   -- accurate for small values, where exp(x) - 1 is not
+   local x = torch.Tensor{1e-12}
+   mytester:assertlt(math.abs(torch.expm1(x)[1] - 1e-12) / 1e-12, 1e-10, 'torch.expm1 is not accurate near zero')
+end
+
+function torchtest.erf()
+   testKnownValues('erf', {0, 0.5, -0.5, 1, 2, -3, 10},
+                   {0, 0.5204998778130465, -0.5204998778130465, 0.8427007929497149, 0.9953222650189527, -0.9999779095030014, 1},
+                   1e-14, 1e-6)
+end
+
+function torchtest.erfinv()
+   testKnownValues('erfinv', {0, 0.5, -0.5, 0.9, -0.99, 0.5204998778130465},
+                   {0, 0.4769362762044699, -0.4769362762044699, 1.1630871536766743, -1.8213863677184496, 0.5},
+                   1e-12, 1e-5)
+   local y = torch.erfinv(torch.Tensor{1, -1, 2})
+   mytester:asserteq(y[1], math.huge, 'torch.erfinv(1) should be inf')
+   mytester:asserteq(y[2], -math.huge, 'torch.erfinv(-1) should be -inf')
+   mytester:assert(y[3] ~= y[3], 'torch.erfinv(2) should be nan')
+   -- inverse of erf
+   local x = torch.Tensor(50):uniform(-2, 2)
+   mytester:assertTensorEq(torch.erfinv(torch.erf(x)), x, 1e-8, 'torch.erfinv is not the inverse of torch.erf')
+end
+
+function torchtest.lgamma()
+   testKnownValues('lgamma', {1, 2, 0.5, 5, 10.5, 100, -0.5},
+                   {0, 0, 0.5723649429247001, 3.178053830347946, 13.940625219403763, 359.1342053695754, 1.2655121234846454},
+                   1e-13, 1e-6)
+end
+
+function torchtest.digamma()
+   testKnownValues('digamma', {1, 0.5, 2, 10, 100, -0.5, 1e-5},
+                   {-0.5772156649015329, -1.9635100260214235, 0.42278433509846713, 2.251752589066721,
+                    4.600161852738087, 0.03648997397857652, -100000.57719921568},
+                   1e-13, 1e-5)
+   local y = torch.digamma(torch.Tensor{0, -3})
+   mytester:asserteq(y[1], math.huge, 'torch.digamma(0) should be inf')
+   mytester:asserteq(y[2], math.huge, 'torch.digamma(-3) should be inf')
+   -- digamma(x + 1) = digamma(x) + 1/x
+   local x = torch.Tensor(50):uniform(0.1, 30)
+   mytester:assertTensorEq(torch.digamma(x + 1), torch.digamma(x) + torch.cinv(x), 1e-10, 'torch.digamma recurrence')
+end
+
+function torchtest.trigamma()
+   local pi = math.pi
+   testKnownValues('trigamma', {1, 0.5, 2, 10},
+                   {pi * pi / 6, pi * pi / 2, pi * pi / 6 - 1, 0.10516633568168575},
+                   1e-9, 1e-5)
+   -- trigamma(x + 1) = trigamma(x) - 1/x^2
+   local x = torch.Tensor(50):uniform(0.5, 30)
+   mytester:assertTensorEq(torch.trigamma(x + 1), torch.trigamma(x) - torch.pow(x, -2), 1e-8, 'torch.trigamma recurrence')
+end
+
+function torchtest.polygamma()
+   for _, tensorType in ipairs{'torch.DoubleTensor', 'torch.FloatTensor'} do
+      local x = torch.Tensor(4, 5):uniform(0.5, 20):type(tensorType)
+      mytester:assertTensorEq(torch.polygamma(0, x), torch.digamma(x), 0, 'torch.polygamma(0, x) should be digamma')
+      mytester:assertTensorEq(torch.polygamma(1, x), torch.trigamma(x), 0, 'torch.polygamma(1, x) should be trigamma')
+      local res = x.new()
+      torch.polygamma(res, 1, x)
+      mytester:assertTensorEq(res, torch.trigamma(x), 0, 'torch.polygamma with result')
+      local y = x:clone()
+      y:polygamma(0)
+      mytester:assertTensorEq(y, torch.digamma(x), 0, 'polygamma in place')
+      mytester:assertError(function() torch.polygamma(2, x) end, 'torch.polygamma(2, x) should fail')
+   end
+end
+
 function torchtest.sqrt()
    local f = loadstring(string.gsub(genericSingleOpTest, 'functionname', 'sqrt'))
    local maxerrc, maxerrnc = f()
@@ -1007,6 +1113,326 @@ function torchtest.remainderLargeDivisor()
    z:select(2, 1):remainder(big)
    mytester:assertTensorEq(z:select(2, 1), torch.IntTensor(6):fill(big - 2), 0, 'error in torch.remainder - large divisor, non contiguous')
    mytester:assertTensorEq(z:select(2, 2), torch.IntTensor(6):fill(-2), 0, 'torch.remainder changed other elements')
+end
+
+function torchtest.zerosLikeOnesLike()
+   for _, tensorType in ipairs{'torch.DoubleTensor', 'torch.FloatTensor', 'torch.IntTensor', 'torch.ByteTensor', 'torch.LongTensor'} do
+      local x = torch.Tensor(3, 4):uniform(1, 9):type(tensorType)
+      local saved = x:clone()
+      local z, o = torch.zerosLike(x), torch.onesLike(x)
+      mytester:asserteq(z:type(), tensorType, 'wrong type from torch.zerosLike')
+      mytester:asserteq(o:type(), tensorType, 'wrong type from torch.onesLike')
+      mytester:assertTensorEq(z, x.new(3, 4):zero(), 0, 'error in torch.zerosLike')
+      mytester:assertTensorEq(o, x.new(3, 4):fill(1), 0, 'error in torch.onesLike')
+      mytester:assertTensorEq(x, saved, 0, 'zerosLike or onesLike changed its input')
+      -- result given, of another size
+      local res = x.new(7):fill(5)
+      torch.onesLike(res, x)
+      mytester:assertTensorEq(res, o, 0, 'error in torch.onesLike - result given')
+      torch.zerosLike(res, x:t())
+      mytester:assertTensorEq(res, x.new(4, 3):zero(), 0, 'error in torch.zerosLike - result given')
+   end
+end
+
+function torchtest.arange()
+   -- like range, but the end is not included
+   mytester:assertTensorEq(torch.arange(1, 5), torch.Tensor{1, 2, 3, 4}, 0, 'error in torch.arange')
+   mytester:assertTensorEq(torch.arange(0, 1, 0.25), torch.Tensor{0, 0.25, 0.5, 0.75}, 1e-15, 'error in torch.arange - step')
+   mytester:assertTensorEq(torch.arange(0, 1, 0.3), torch.Tensor{0, 0.3, 0.6, 0.9}, 1e-15, 'error in torch.arange - step not dividing')
+   mytester:assertTensorEq(torch.arange(5, 1, -2), torch.Tensor{5, 3}, 0, 'error in torch.arange - negative step')
+   mytester:asserteq(torch.arange(3, 3):nElement(), 0, 'torch.arange(3, 3) should be empty')
+   local r = torch.IntTensor()
+   torch.arange(r, 2, 11, 3)
+   mytester:assertTensorEq(r, torch.IntTensor{2, 5, 8}, 0, 'error in torch.arange - result given')
+   mytester:assertTensorEq(torch.LongTensor():arange(1, 4), torch.LongTensor{1, 2, 3}, 0, 'error in arange method')
+   mytester:assertError(function() torch.arange(1, 5, 0) end, 'zero step should fail')
+   mytester:assertError(function() torch.arange(1, 5, -1) end, 'step of the wrong sign should fail')
+end
+
+function torchtest.take()
+   for _, tensorType in ipairs{'torch.DoubleTensor', 'torch.FloatTensor', 'torch.IntTensor', 'torch.ByteTensor', 'torch.LongTensor'} do
+      local src = torch.Tensor{{10, 20, 30}, {40, 50, 60}}:type(tensorType)
+      local index = torch.LongTensor{{1, 6}, {4, 2}, {3, 3}}
+      local saved = index:clone()
+      local expected = torch.Tensor{{10, 60}, {40, 20}, {30, 30}}:type(tensorType)
+      local res = torch.take(src, index)
+      mytester:asserteq(res:type(), tensorType, 'wrong type from torch.take')
+      mytester:assertTensorEq(res, expected, 0, 'error in torch.take')
+      mytester:assertTensorEq(index, saved, 0, 'torch.take changed the index')
+      mytester:assertTensorEq(src:take(index), expected, 0, 'error in take method')
+      -- result given
+      local res2 = src.new(2):fill(7)
+      torch.take(res2, src, index)
+      mytester:assertTensorEq(res2, expected, 0, 'error in torch.take - result given')
+      -- non-contiguous source: elements are counted in row order of the view
+      local srct = src:t()
+      mytester:assertTensorEq(torch.take(srct, torch.LongTensor{1, 2, 3, 6}),
+                              torch.Tensor{10, 40, 20, 60}:type(tensorType), 0, 'error in torch.take - non-contiguous')
+      -- non-contiguous index
+      local index2 = torch.LongTensor{{1, 5}, {6, 5}, {2, 5}}:select(2, 1)
+      mytester:assertTensorEq(torch.take(src, index2), torch.Tensor{10, 60, 20}:type(tensorType), 0,
+                              'error in torch.take - non-contiguous index')
+      -- empty index
+      mytester:asserteq(torch.take(src, torch.LongTensor()):nElement(), 0, 'torch.take with an empty index')
+      -- out of range: 1..nElement only
+      for _, bad in ipairs{0, -1, 7} do
+         local badindex = torch.LongTensor{1, bad, 2}
+         mytester:assertError(function() torch.take(src, badindex) end, 'torch.take should fail for index ' .. bad)
+         mytester:assertTensorEq(badindex, torch.LongTensor{1, bad, 2}, 0, 'torch.take changed the index after an error')
+      end
+   end
+   -- large enough to run in parallel
+   local n = 200000
+   local big = torch.range(1, n)
+   local idx = torch.LongTensor(n):random(1, n)
+   mytester:assertTensorEq(torch.take(big, idx), idx:double(), 0, 'error in torch.take - large')
+   idx[n - 5] = n + 1
+   local ok, msg = pcall(torch.take, big, idx)
+   mytester:assert(not ok and tostring(msg):find(tostring(n + 1), 1, true) ~= nil, 'torch.take should name the bad index')
+end
+
+function torchtest.scatterAdd()
+   for _, tensorType in ipairs{'torch.DoubleTensor', 'torch.FloatTensor', 'torch.IntTensor', 'torch.LongTensor'} do
+      -- along dimension 2, with repeated indices
+      local x = torch.Tensor(2, 3):fill(1):type(tensorType)
+      local src = torch.Tensor{{1, 2, 3}, {4, 5, 6}}:type(tensorType)
+      local index = torch.LongTensor{{1, 1, 3}, {2, 2, 2}}
+      local res = x:scatterAdd(2, index, src)
+      mytester:assert(torch.pointer(res) == torch.pointer(x), 'scatterAdd should return self')
+      mytester:assertTensorEq(x, torch.Tensor{{4, 1, 4}, {1, 16, 1}}:type(tensorType), 0, 'error in scatterAdd - dim 2')
+      mytester:assertTensorEq(index, torch.LongTensor{{1, 1, 3}, {2, 2, 2}}, 0, 'scatterAdd changed the index')
+      -- along dimension 1
+      local y = torch.Tensor(3, 2):zero():type(tensorType)
+      y:scatterAdd(1, torch.LongTensor{{1, 3}, {1, 3}}, torch.Tensor{{1, 2}, {10, 20}}:type(tensorType))
+      mytester:assertTensorEq(y, torch.Tensor{{11, 0}, {0, 0}, {0, 22}}:type(tensorType), 0, 'error in scatterAdd - dim 1')
+      -- the index may be smaller than the destination and the source
+      local z = torch.Tensor(2, 4):zero():type(tensorType)
+      z:scatterAdd(2, torch.LongTensor{{4, 4}}, torch.Tensor{{5, 6, 7}, {8, 9, 10}}:type(tensorType))
+      mytester:assertTensorEq(z, torch.Tensor{{0, 0, 0, 11}, {0, 0, 0, 0}}:type(tensorType), 0, 'error in scatterAdd - small index')
+      -- agrees with a loop on random data
+      local dst = torch.Tensor(4, 5):uniform(0, 9):floor():type(tensorType)
+      local s = torch.Tensor(4, 6):uniform(0, 9):floor():type(tensorType)
+      local ix = torch.LongTensor(4, 6):random(1, 5)
+      local expected = dst:clone()
+      for i = 1, 4 do
+         for j = 1, 6 do
+            expected[i][ix[i][j]] = expected[i][ix[i][j]] + s[i][j]
+         end
+      end
+      mytester:assertTensorEq(dst:scatterAdd(2, ix, s), expected, 0, 'error in scatterAdd - random')
+      -- errors
+      mytester:assertError(function() x:scatterAdd(2, torch.LongTensor{{1, 4, 1}, {1, 1, 1}}, src) end, 'index out of range should fail')
+      mytester:assertError(function() x:scatterAdd(2, torch.LongTensor{{0, 1, 1}, {1, 1, 1}}, src) end, 'index 0 should fail')
+      mytester:assertError(function() x:scatterAdd(3, index, src) end, 'dimension out of range should fail')
+      mytester:assertError(function() x:scatterAdd(2, torch.LongTensor(2, 4):fill(1), src) end, 'index larger than source should fail')
+   end
+end
+
+function torchtest.scatterSmallIndex()
+   -- the index may have fewer rows than the destination and the source;
+   -- only the rows and columns that the index covers are used
+   for _, name in ipairs{'scatter', 'scatterAdd'} do
+      for trial = 1, 20 do
+         local m, n, o = torch.random(2, 5), torch.random(2, 5), torch.random(2, 5)
+         local dim = torch.random(1, 3)
+         local dstsize = {m + torch.random(0, 2), n + torch.random(0, 2), o + torch.random(0, 2)}
+         local srcsize = {m + torch.random(0, 2), n + torch.random(0, 2), o + torch.random(0, 2)}
+         local dst = torch.Tensor(table.unpack(dstsize)):uniform(0, 9):floor()
+         local src = torch.Tensor(table.unpack(srcsize)):uniform(1, 9):floor()
+         local index = torch.LongTensor(m, n, o)
+         -- distinct targets along dim, so that plain scatter has one answer
+         index:copy(torch.Tensor(m, n, o):uniform(0, 1))
+         for i = 1, m do
+            for j = 1, n do
+               for k = 1, o do
+                  local pos = ({i, j, k})[dim]
+                  index[i][j][k] = (name == 'scatter') and pos or torch.random(1, dstsize[dim])
+               end
+            end
+         end
+         local expected = dst:clone()
+         for i = 1, m do
+            for j = 1, n do
+               for k = 1, o do
+                  local at = {i, j, k}
+                  at[dim] = index[i][j][k]
+                  local old = name == 'scatter' and 0 or expected[at[1]][at[2]][at[3]]
+                  expected[at[1]][at[2]][at[3]] = old + src[i][j][k]
+               end
+            end
+         end
+         local savedindex = index:clone()
+         dst[name](dst, dim, index, src)
+         mytester:assertTensorEq(dst, expected, 0, string.format('error in %s with a small index, dim %d', name, dim))
+         mytester:assertTensorEq(index, savedindex, 0, name .. ' changed the index')
+      end
+      -- the index must not be larger than the source, or than the destination in the other dimensions
+      local x = torch.zeros(2, 3)
+      mytester:assertError(function() x[name](x, 2, torch.LongTensor(3, 3):fill(1), torch.ones(3, 3)) end,
+                           name .. ': index with more rows than the destination should fail')
+      mytester:assertError(function() x[name](x, 2, torch.LongTensor(2, 3):fill(1), torch.ones(1, 3)) end,
+                           name .. ': index with more rows than the source should fail')
+      -- an invalid index does not leave the tensors locked or changed in size
+      mytester:assertError(function() x[name](x, 2, torch.LongTensor(1, 2):fill(9), torch.ones(2, 3)) end,
+                           name .. ': invalid index should fail')
+      mytester:assertTableEq(x:size():totable(), {2, 3}, name .. ' changed the size of the destination')
+   end
+end
+
+function torchtest.normalTensors()
+   for _, tensorType in ipairs{'torch.DoubleTensor', 'torch.FloatTensor'} do
+      torch.manualSeed(123)
+      local n = 20000
+      local means = torch.Tensor(n, 2):type(tensorType)
+      means:select(2, 1):fill(-5)
+      means:select(2, 2):fill(50)
+      local stds = torch.Tensor(n, 2):type(tensorType)
+      stds:select(2, 1):fill(0.5)
+      stds:select(2, 2):fill(3)
+      local function check(x, m1, s1, m2, s2, what)
+         mytester:asserteq(x:type(), tensorType, 'wrong type in torch.normal - ' .. what)
+         mytester:assertTableEq(x:size():totable(), {n, 2}, 'wrong size in torch.normal - ' .. what)
+         mytester:assertalmosteq(x:select(2, 1):mean(), m1, 0.05, 'mean 1 in torch.normal - ' .. what)
+         mytester:assertalmosteq(x:select(2, 1):std(), s1, 0.05, 'std 1 in torch.normal - ' .. what)
+         mytester:assertalmosteq(x:select(2, 2):mean(), m2, 0.15, 'mean 2 in torch.normal - ' .. what)
+         mytester:assertalmosteq(x:select(2, 2):std(), s2, 0.15, 'std 2 in torch.normal - ' .. what)
+      end
+      -- means and standard deviations
+      check(torch.normal(means, stds), -5, 0.5, 50, 3, 'means, stddevs')
+      local res = means.new()
+      mytester:assert(torch.pointer(torch.normal(res, means, stds)) == torch.pointer(res), 'torch.normal should return the result given')
+      check(res, -5, 0.5, 50, 3, 'result, means, stddevs')
+      -- one mean
+      check(torch.normal(2, stds), 2, 0.5, 2, 3, 'mean, stddevs')
+      torch.normal(res, 2, stds)
+      check(res, 2, 0.5, 2, 3, 'result, mean, stddevs')
+      -- one standard deviation: the result must be given
+      torch.normal(res, means, 2)
+      check(res, -5, 2, 50, 2, 'result, means, stddev')
+      -- with a generator: same seed gives the same numbers, and the global one is not used
+      local gen = torch.Generator()
+      torch.manualSeed(gen, 7)
+      local a = torch.normal(gen, means, stds)
+      torch.manualSeed(gen, 7)
+      torch.manualSeed(99)
+      local before = torch.random()
+      torch.manualSeed(99)
+      local b = torch.normal(means.new(), gen, means, stds)
+      mytester:assertTensorEq(a, b, 0, 'torch.normal with a generator is not repeatable')
+      mytester:asserteq(torch.random(), before, 'torch.normal with a generator used the global generator')
+      -- inputs unchanged
+      mytester:asserteq(means:select(2, 2):min(), 50, 'torch.normal changed the means')
+      mytester:asserteq(stds:select(2, 2):max(), 3, 'torch.normal changed the stddevs')
+      -- the forms that existed before still mean the same
+      torch.manualSeed(5)
+      local num = torch.normal(10, 0.001)
+      mytester:assert(type(num) == 'number' and math.abs(num - 10) < 0.1, 'torch.normal(mean, std) should return a number')
+      mytester:assert(type(torch.normal()) == 'number', 'torch.normal() should return a number')
+      local x = means.new(n)
+      mytester:assert(torch.pointer(x:normal(3, 0.5)) == torch.pointer(x), 'x:normal should return self')
+      mytester:assertalmosteq(x:mean(), 3, 0.05, 'x:normal(mean, std) mean')
+      mytester:assertalmosteq(x:std(), 0.5, 0.05, 'x:normal(mean, std) std')
+      torch.normal(x, 7)
+      mytester:assertalmosteq(x:mean(), 7, 0.05, 'torch.normal(x, mean) should fill x')
+      mytester:assertalmosteq(x:std(), 1, 0.05, 'torch.normal(x, mean) std')
+      x:normal()
+      mytester:assertalmosteq(x:mean(), 0, 0.05, 'x:normal() mean')
+   end
+end
+
+function torchtest.standardGamma()
+   for _, tensorType in ipairs{'torch.DoubleTensor', 'torch.FloatTensor'} do
+      torch.manualSeed(321)
+      local n = 20000
+      -- a Gamma(alpha, 1) variable has mean alpha and variance alpha
+      local alpha = torch.Tensor(n, 3):type(tensorType)
+      local alphas = {0.5, 3, 40}
+      for j = 1, 3 do alpha:select(2, j):fill(alphas[j]) end
+      local x = torch.standardGamma(alpha)
+      mytester:asserteq(x:type(), tensorType, 'wrong type from torch.standardGamma')
+      mytester:assertTableEq(x:size():totable(), {n, 3}, 'wrong size from torch.standardGamma')
+      mytester:assert(x:min() > 0, 'torch.standardGamma samples must be positive')
+      for j = 1, 3 do
+         local a = alphas[j]
+         mytester:assertalmosteq(x:select(2, j):mean(), a, 0.05 * a + 0.02, 'mean of torch.standardGamma, alpha ' .. a)
+         mytester:assertalmosteq(x:select(2, j):var(), a, 0.1 * a + 0.02, 'variance of torch.standardGamma, alpha ' .. a)
+      end
+      mytester:asserteq(alpha:select(2, 3):min(), 40, 'torch.standardGamma changed alpha')
+      -- result given, and a generator
+      local gen = torch.Generator()
+      torch.manualSeed(gen, 11)
+      local res = alpha.new()
+      mytester:assert(torch.pointer(torch.standardGamma(res, gen, alpha)) == torch.pointer(res), 'torch.standardGamma should return the result given')
+      torch.manualSeed(gen, 11)
+      mytester:assertTensorEq(torch.standardGamma(gen, alpha), res, 0, 'torch.standardGamma with a generator is not repeatable')
+   end
+end
+
+function torchtest.btrifactBtrisolve()
+   for _, tensorType in ipairs{'torch.DoubleTensor', 'torch.FloatTensor'} do
+      local tol = tensorType == 'torch.FloatTensor' and 1e-3 or 1e-10
+      local nbatch, n = 5, 4
+      local a = torch.randn(nbatch, n, n):type(tensorType)
+      for i = 1, n do a:select(2, i):select(2, i):add(n) end -- well conditioned
+      local saved = a:clone()
+      local lu, pivots, info = torch.btrifact(a)
+      mytester:assertTensorEq(a, saved, 0, 'torch.btrifact changed its input')
+      mytester:asserteq(lu:type(), tensorType, 'wrong LU type from torch.btrifact')
+      mytester:asserteq(pivots:type(), 'torch.IntTensor', 'wrong pivots type from torch.btrifact')
+      mytester:assertTableEq(lu:size():totable(), {nbatch, n, n}, 'wrong LU size from torch.btrifact')
+      mytester:assertTableEq(pivots:size():totable(), {nbatch, n}, 'wrong pivots size from torch.btrifact')
+      mytester:asserteq(info:nElement(), nbatch, 'wrong info size from torch.btrifact')
+      mytester:asserteq(info:abs():max(), 0, 'torch.btrifact reported a failure')
+      mytester:assert(pivots:min() >= 1 and pivots:max() <= n, 'pivots should be between 1 and n')
+      -- rebuild each matrix: P * L * U = A
+      for k = 1, nbatch do
+         local l = torch.tril(lu[k], -1) + torch.eye(n):type(tensorType)
+         local u = torch.triu(lu[k])
+         local m = l * u
+         for i = n, 1, -1 do -- undo the row swaps
+            local p = pivots[k][i]
+            if p ~= i then
+               local row = m[i]:clone()
+               m[i]:copy(m[p])
+               m[p]:copy(row)
+            end
+         end
+         mytester:assertTensorEq(m, a[k], tol, 'torch.btrifact: P*L*U differs from A')
+      end
+      -- the same as the single matrix LU inside gesv
+      -- solve with one right hand side per matrix (2D b) and several (3D b)
+      local b = torch.randn(nbatch, n):type(tensorType)
+      local x = torch.btrisolve(b, lu, pivots)
+      mytester:assertTableEq(x:size():totable(), {nbatch, n}, 'wrong size from torch.btrisolve')
+      mytester:assertTensorEq(torch.bmm(a, x:view(nbatch, n, 1)):view(nbatch, n), b, tol, 'error in torch.btrisolve - 2D b')
+      for k = 1, nbatch do
+         local single = torch.gesv(b[k]:clone():view(n, 1), a[k])
+         mytester:assertTensorEq(x[k], single:view(n), tol, 'torch.btrisolve differs from torch.gesv')
+      end
+      local b3 = torch.randn(nbatch, n, 3):type(tensorType)
+      local saved3 = b3:clone()
+      local x3 = torch.btrisolve(b3, lu, pivots)
+      mytester:assertTensorEq(b3, saved3, 0, 'torch.btrisolve changed b')
+      mytester:assertTensorEq(torch.bmm(a, x3), b3, tol, 'error in torch.btrisolve - 3D b')
+      -- results given
+      local lu2, pivots2, info2 = a.new(), torch.IntTensor(), torch.IntTensor()
+      torch.btrifact(lu2, pivots2, info2, a)
+      mytester:assertTensorEq(lu2, lu, 0, 'torch.btrifact with results given')
+      mytester:assertTensorEq(pivots2, pivots, 0, 'torch.btrifact pivots with results given')
+      local x4 = a.new()
+      torch.btrisolve(x4, b3, lu, pivots)
+      mytester:assertTensorEq(x4, x3, 0, 'torch.btrisolve with result given')
+      -- a singular matrix is reported in info, not raised
+      local sing = a:clone()
+      sing[2]:zero()
+      local _, _, info3 = torch.btrifact(sing)
+      mytester:assert(info3[2] > 0, 'torch.btrifact should report the singular matrix in info')
+      mytester:asserteq(info3[1], 0, 'torch.btrifact should not report the regular matrix')
+      -- errors
+      mytester:assertError(function() torch.btrifact(a[1]) end, 'torch.btrifact needs a 3D tensor')
+      mytester:assertError(function() torch.btrifact(torch.randn(2, 3, 4):type(tensorType)) end, 'torch.btrifact needs square matrices')
+      mytester:assertError(function() torch.btrisolve(torch.randn(nbatch + 1, n):type(tensorType), lu, pivots) end, 'batch sizes must match')
+   end
 end
 
 function torchtest.normAlongDimension()

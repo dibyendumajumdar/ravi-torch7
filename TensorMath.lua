@@ -228,6 +228,13 @@ for _,Tensor in ipairs({"ByteTensor", "CharTensor",
         {{name=Tensor, default=true, returned=true, method={default='nil'}},
          {name="LongArg"}})
 
+   for _,name in ipairs({"zerosLike", "onesLike"}) do
+      wrap(name,
+           cname(name),
+           {{name=Tensor, default=true, returned=true},
+            {name=Tensor}})
+   end
+
    wrap("reshape",
         cname("reshape"),
         {{name=Tensor, default=true, returned=true},
@@ -262,6 +269,42 @@ for _,Tensor in ipairs({"ByteTensor", "CharTensor",
          {name="index"},
          {name="IndexTensor", noreadadd=true},
          {name=real}})
+
+   wrap("scatterAdd",
+        cname("scatterAdd"),
+        {{name=Tensor, returned=true},
+         {name="index"},
+         {name="IndexTensor", noreadadd=true},
+         {name=Tensor}})
+
+   -- THTensor_(take) wants 0-based linear indices, and accepts negative ones.
+   -- In Lua the indices are 1-based, and must be in the range 1..nElement.
+   -- The index tensor is checked first and is not modified.
+   interface:print((string.gsub(
+                      [=[
+static void TH@T_take1__(TH@T *r_, TH@T *src, THLongTensor *index)
+{
+  ptrdiff_t n = TH@T_nElement(src);
+  THLongTensor *index0;
+  if (THLongTensor_nElement(index) > 0) {
+    int64_t lo = THLongTensor_minall(index);
+    int64_t hi = THLongTensor_maxall(index);
+    if (lo < 1 || hi > n)
+      THError("index %lld is out of range: the source has %lld elements",
+              (long long)(lo < 1 ? lo : hi), (long long)n);
+  }
+  index0 = THLongTensor_new();
+  THLongTensor_add(index0, index, -1);
+  TH@T_take(r_, src, index0);
+  THLongTensor_free(index0);
+}
+]=], '@T', Tensor)))
+
+   wrap("take",
+        cname("take1__"),
+        {{name=Tensor, default=true, returned=true},
+         {name=Tensor},
+         {name="IndexTensor", noreadadd=true}})
 
    wrap("dot",
         cname("dot"),
@@ -678,6 +721,13 @@ for _,Tensor in ipairs({"ByteTensor", "CharTensor",
 
    wrap("range",
         cname("range"),
+        {{name=Tensor, default=true, returned=true, method={default='nil'}},
+         {name=accreal},
+         {name=accreal},
+         {name=accreal, default=1}})
+
+   wrap("arange",
+        cname("arange"),
         {{name=Tensor, default=true, returned=true, method={default='nil'}},
          {name=accreal},
          {name=accreal},
@@ -1161,7 +1211,8 @@ static void THTensor_random1__(THTensor *self, THGenerator *gen, int64_t b)
             {name=real},
             {name="int64_t", default=100}})
 
-      for _,name in ipairs({"log", "log10", "log1p", "log2", "exp",
+      for _,name in ipairs({"log", "log10", "log1p", "log2", "exp", "expm1",
+                            "erf", "lgamma",
                             "cos", "acos", "cosh",
                             "sin", "asin", "sinh",
                             "tan", "atan", "tanh",
@@ -1207,6 +1258,23 @@ static void THTensor_random1__(THTensor *self, THGenerator *gen, int64_t b)
            "TH_sigmoid",
            {{name=real},
             {name=real, creturned=true}})
+
+      for _,name in ipairs({"erfinv", "digamma", "trigamma"}) do
+         wrap(name,
+              cname(name),
+              {{name=Tensor, default=true, returned=true, method={default='nil'}},
+               {name=Tensor, method={default=1}}},
+              "TH_" .. name,
+              {{name=real},
+               {name=real, creturned=true}})
+      end
+
+      -- polygamma(n, x): n = 0 is digamma, n = 1 is trigamma
+      wrap("polygamma",
+           cname("polygamma"),
+           {{name=Tensor, default=true, returned=true, method={default='nil'}},
+            {name="int64_t"},
+            {name=Tensor, method={default=1}}})
 
       wrap("neg",
            cname("neg"),
@@ -1293,7 +1361,7 @@ static void THTensor_random1__(THTensor *self, THGenerator *gen, int64_t b)
             {name='cauchy', a=0, b=1},
             {name='logNormal', a=1, b=2}}) do
          
-         wrap(f.name,
+         local forms = {
               string.format("THRandom_%s", f.name),
               {{name='Generator', default=true},
                {name="double", default=f.a},
@@ -1303,8 +1371,36 @@ static void THTensor_random1__(THTensor *self, THGenerator *gen, int64_t b)
               {{name=Tensor, returned=true},
                {name='Generator', default=true},
                {name=real, default=f.a},
-               {name=real, default=f.b}})
+               {name=real, default=f.b}}}
+         if f.name == 'normal' then
+            -- a mean and/or a standard deviation for each element
+            local more = {
+               cname("normal_means_stddevs"),
+               {{name=Tensor, default=true, returned=true},
+                {name='Generator', default=true},
+                {name=Tensor},
+                {name=Tensor}},
+               cname("normal_stddevs"),
+               {{name=Tensor, default=true, returned=true},
+                {name='Generator', default=true},
+                {name="double"},
+                {name=Tensor}},
+               -- the result must be given, as normal(x, mean) already means "fill x"
+               cname("normal_means"),
+               {{name=Tensor, returned=true},
+                {name='Generator', default=true},
+                {name=Tensor},
+                {name="double"}}}
+            for _, v in ipairs(more) do table.insert(forms, v) end
+         end
+         wrap(f.name, (table.unpack or unpack)(forms))
       end
+
+      wrap("standardGamma",
+           cname("standard_gamma"),
+           {{name=Tensor, default=true, returned=true},
+            {name='Generator', default=true},
+            {name=Tensor}})
 
       for _,f in ipairs({{name='exponential'}}) do
 
@@ -1410,6 +1506,32 @@ static void THTensor_random1__(THTensor *self, THGenerator *gen, int64_t b)
                      {{name=Tensor, default=true, returned=true, invisible=true},
                       {name=Tensor},
                       {name='charoption', values={'U', 'L'}, default='U'}}
+                  )
+      interface:wrap("btrifact",
+                     cname("btrifact"),
+                     {{name=Tensor, returned=true},
+                      {name='IntTensor', returned=true},
+                      {name='IntTensor', returned=true},
+                      {name="boolean", default=true, invisible=true},
+                      {name=Tensor}},
+                     cname("btrifact"),
+                     {{name=Tensor, default=true, returned=true, invisible=true},
+                      {name='IntTensor', default=true, returned=true, invisible=true},
+                      {name='IntTensor', default=true, returned=true, invisible=true},
+                      {name="boolean", default=true, invisible=true},
+                      {name=Tensor}}
+                  )
+      interface:wrap("btrisolve",
+                     cname("btrisolve"),
+                     {{name=Tensor, returned=true},
+                      {name=Tensor},
+                      {name=Tensor},
+                      {name='IntTensor'}},
+                     cname("btrisolve"),
+                     {{name=Tensor, default=true, returned=true, invisible=true},
+                      {name=Tensor},
+                      {name=Tensor},
+                      {name='IntTensor'}}
                   )
       interface:wrap("potrs",
                      cname("potrs"),

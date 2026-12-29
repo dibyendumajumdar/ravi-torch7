@@ -568,88 +568,105 @@ void THTensor_(gather)(THTensor *tensor, THTensor *src, int dim, THLongTensor *i
                        })
 }
 
+// Used by scatter and scatterAdd. The index may be smaller than the destination and
+// the source:
+//   1. index->size[d] <= src->size[d] for all d
+//   2. index->size[d] <= tensor->size[d] for all d != dim
+// TH_TENSOR_DIM_APPLY3 walks the other dimensions by the sizes of its first tensor, so
+// the destination and the source are narrowed to the sizes of the index first.
+// Otherwise it would read beyond the end of the index.
+static void THTensor_(scatterViews)(THTensor *tensor, int dim, THLongTensor *index, THTensor *src,
+                                    THTensor **tensor_view, THTensor **src_view)
+{
+  int d;
+  int ok = 1;
+  for (d = 0; d < THTensor_(nDimension)(tensor); d++) {
+    int64_t index_size = THLongTensor_size(index, d);
+    if (index_size > THTensor_(size)(src, d) || (d != dim && index_size > THTensor_(size)(tensor, d))) {
+      ok = 0;
+      break;
+    }
+  }
+  if (!ok) {
+    THDescBuff T1buff = _THSizeDesc(tensor->size, tensor->nDimension);
+    THDescBuff T2buff = _THSizeDesc(src->size, src->nDimension);
+    THDescBuff T3buff = _THSizeDesc(index->size, index->nDimension);
+    THError("Expected index %s to be smaller size than src %s and to be smaller than tensor %s apart from dimension %d",
+            T3buff.str, T2buff.str, T1buff.str, dim);
+  }
+  *tensor_view = THTensor_(newWithTensor)(tensor);
+  *src_view = THTensor_(newWithTensor)(src);
+  for (d = 0; d < THTensor_(nDimension)(tensor); d++) {
+    if (d != dim) {
+      int64_t index_size = THLongTensor_size(index, d);
+      THTensor_(narrow)(*tensor_view, NULL, d, 0, index_size);
+      THTensor_(narrow)(*src_view, NULL, d, 0, index_size);
+    }
+  }
+}
+
 void THTensor_(scatter)(THTensor *tensor, int dim, THLongTensor *index, THTensor *src)
 {
   int64_t elems_per_row, i, idx;
+  THTensor *tensor_view, *src_view;
 
-  THArgCheck(dim < THTensor_(nDimension)(tensor), 2, "Index dimension is out of bounds");
+  THArgCheck(dim >= 0 && dim < THTensor_(nDimension)(tensor), 2, "Index dimension is out of bounds");
   THArgCheck(THLongTensor_nDimension(index) == THTensor_(nDimension)(tensor), 3,
              "Index tensor must have same dimensions as output tensor");
   THArgCheck(THTensor_(nDimension)(src) == THTensor_(nDimension)(tensor), 4,
              "Input tensor must have same dimensions as output tensor");
 
   elems_per_row = THLongTensor_size(index, dim);
+  THTensor_(scatterViews)(tensor, dim, index, src, &tensor_view, &src_view);
 
-  // Assumes TENSOR1 is real
-  //         TENSOR2 is src
-  //         TENSOR3 is index
-  // Tests:
-  //   1. index->size[d] <= src->size[d] for all d
-  //   2. index->size[d] <= real->size[d] for all d != dim
-  #define TH_TENSOR_DIM_APPLY3_SIZE_SCATTER(TENSOR1, TENSOR2, TENSOR3, DIMENSION) \
-  { \
-    int shape_check_flag = 0; \
-    for(TH_TENSOR_DIM_APPLY_i = 0; TH_TENSOR_DIM_APPLY_i < TENSOR1->nDimension; TH_TENSOR_DIM_APPLY_i++) \
-    { \
-      int64_t TENSOR3##_dim_size = TENSOR3->size[TH_TENSOR_DIM_APPLY_i]; \
-      if (TH_TENSOR_DIM_APPLY_i != DIMENSION) { \
-        if (TENSOR3##_dim_size > TENSOR1->size[TH_TENSOR_DIM_APPLY_i]) { \
-          shape_check_flag = 1; \
-          break; \
-        } \
-      } \
-      if (TENSOR3##_dim_size > TENSOR2->size[TH_TENSOR_DIM_APPLY_i]) { \
-        shape_check_flag = 1; \
-        break; \
-      } \
-    } \
-    if (shape_check_flag == 1) { \
-      THDescBuff T1buff = _THSizeDesc(TENSOR1->size, TENSOR1->nDimension); \
-      THDescBuff T2buff = _THSizeDesc(TENSOR2->size, TENSOR2->nDimension); \
-      THDescBuff T3buff = _THSizeDesc(TENSOR3->size, TENSOR3->nDimension); \
-      THError("Expected %s %s to be smaller size than %s %s and to be smaller than %s %s apart from dimension %d", \
-              #TENSOR3, T3buff.str, #TENSOR2, T2buff.str, #TENSOR1, T1buff.str, DIMENSION); \
-    } \
-  }
-
-  TH_TENSOR_DIM_APPLY3(real, tensor, real, src, int64_t, index, dim,
-                       TH_TENSOR_DIM_APPLY3_SIZE_SCATTER,
+  TH_TENSOR_DIM_APPLY3(real, tensor_view, real, src_view, int64_t, index, dim,
+                       TH_TENSOR_DIM_APPLY3_SIZE_EQ_EXCEPT_DIM,
                        for (i = 0; i < elems_per_row; ++i)
                        {
                          idx = *(index_data + i*index_stride);
-                         if (idx < TH_INDEX_BASE || idx >= tensor_size + TH_INDEX_BASE)
+                         if (idx < TH_INDEX_BASE || idx >= tensor_view_size + TH_INDEX_BASE)
                          {
                            THFree(TH_TENSOR_DIM_APPLY_counter);
+                           THTensor_(free)(tensor_view);
+                           THTensor_(free)(src_view);
                            THError("Invalid index in scatter");
                          }
-                         tensor_data[(idx - TH_INDEX_BASE) * tensor_stride] = *(src_data + i*src_stride);
+                         tensor_view_data[(idx - TH_INDEX_BASE) * tensor_view_stride] = *(src_view_data + i*src_view_stride);
                        })
+  THTensor_(free)(tensor_view);
+  THTensor_(free)(src_view);
 }
 
 void THTensor_(scatterAdd)(THTensor *tensor, int dim, THLongTensor *index, THTensor *src)
 {
   int64_t elems_per_row, i, idx;
+  THTensor *tensor_view, *src_view;
 
-  THArgCheck(dim < THTensor_(nDimension)(tensor), 2, "Index dimension is out of bounds");
+  THArgCheck(dim >= 0 && dim < THTensor_(nDimension)(tensor), 2, "Index dimension is out of bounds");
   THArgCheck(THLongTensor_nDimension(index) == THTensor_(nDimension)(tensor), 3,
              "Index tensor must have same dimensions as output tensor");
   THArgCheck(THTensor_(nDimension)(src) == THTensor_(nDimension)(tensor), 4,
              "Input tensor must have same dimensions as output tensor");
 
   elems_per_row = THLongTensor_size(index, dim);
+  THTensor_(scatterViews)(tensor, dim, index, src, &tensor_view, &src_view);
 
-  TH_TENSOR_DIM_APPLY3(real, tensor, real, src, int64_t, index, dim,
-                       TH_TENSOR_DIM_APPLY3_SIZE_SCATTER,
+  TH_TENSOR_DIM_APPLY3(real, tensor_view, real, src_view, int64_t, index, dim,
+                       TH_TENSOR_DIM_APPLY3_SIZE_EQ_EXCEPT_DIM,
                        for (i = 0; i < elems_per_row; ++i)
                        {
                          idx = *(index_data + i*index_stride);
-                         if (idx < TH_INDEX_BASE || idx >= tensor_size + TH_INDEX_BASE)
+                         if (idx < TH_INDEX_BASE || idx >= tensor_view_size + TH_INDEX_BASE)
                          {
                            THFree(TH_TENSOR_DIM_APPLY_counter);
+                           THTensor_(free)(tensor_view);
+                           THTensor_(free)(src_view);
                            THError("Invalid index in scatterAdd");
                          }
-                         tensor_data[(idx - TH_INDEX_BASE) * tensor_stride] += *(src_data + i*src_stride);
+                         tensor_view_data[(idx - TH_INDEX_BASE) * tensor_view_stride] += *(src_view_data + i*src_view_stride);
                        })
+  THTensor_(free)(tensor_view);
+  THTensor_(free)(src_view);
 }
 
 void THTensor_(scatterFill)(THTensor *tensor, int dim, THLongTensor *index, real val)
