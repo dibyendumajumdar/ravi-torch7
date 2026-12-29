@@ -1161,7 +1161,7 @@ static void THTensor_random1__(THTensor *self, THGenerator *gen, int64_t b)
             {name=real},
             {name="int64_t", default=100}})
 
-      for _,name in ipairs({"log", "log1p", "exp",
+      for _,name in ipairs({"log", "log10", "log1p", "log2", "exp",
                             "cos", "acos", "cosh",
                             "sin", "asin", "sinh",
                             "tan", "atan", "tanh",

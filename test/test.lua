@@ -189,6 +189,48 @@ function torchtest.log()
    mytester:assertlt(maxerrnc, precision, 'error in torch.functionname - non-contiguous')
 end
 
+local function testLogBase(name, base)
+   for _, tensorType in ipairs{'torch.DoubleTensor', 'torch.FloatTensor'} do
+      local tol = tensorType == 'torch.FloatTensor' and 1e-5 or 1e-12
+      local m1 = torch.Tensor(20, 20):uniform(0.01, 1000):type(tensorType)
+      -- contiguous, new result
+      local res1 = torch[name](m1)
+      mytester:asserteq(res1:type(), tensorType, 'wrong result type in torch.' .. name)
+      local maxerr = 0
+      for i = 1, 20 do
+         for j = 1, 20 do
+            maxerr = math.max(maxerr, math.abs(res1[i][j] - math.log(m1[i][j]) / math.log(base)))
+         end
+      end
+      mytester:assertlt(maxerr, tol, 'error in torch.' .. name .. ' - contiguous ' .. tensorType)
+      -- result tensor given
+      local res2 = m1.new()
+      torch[name](res2, m1)
+      mytester:assertTensorEq(res1, res2, 0, 'error in torch.' .. name .. ' - result given')
+      -- non-contiguous, in place
+      local m2 = m1:clone()
+      m2[{ {}, 4 }][name](m2[{ {}, 4 }])
+      mytester:assertTensorEq(m2[{ {}, 4 }], res1[{ {}, 4 }], tol, 'error in torch.' .. name .. ' - non-contiguous')
+      mytester:assertTensorEq(m2[{ {}, 3 }], m1[{ {}, 3 }], 0, 'torch.' .. name .. ' changed other elements')
+   end
+   -- exact powers and special values
+   local x = torch.Tensor{1, base, base * base, base ^ 10, 0}
+   local y = torch[name](x)
+   mytester:assertTensorEq(y:narrow(1, 1, 4), torch.Tensor{0, 1, 2, 10}, 1e-14, 'error in torch.' .. name .. ' - powers')
+   mytester:asserteq(y[5], -math.huge, 'torch.' .. name .. '(0) should be -inf')
+   mytester:assert(torch[name](torch.Tensor{-1})[1] ~= torch[name](torch.Tensor{-1})[1], 'torch.' .. name .. '(-1) should be nan')
+   -- number argument
+   mytester:assertlt(math.abs(torch[name](base ^ 3) - 3), 1e-14, 'error in torch.' .. name .. ' - number')
+end
+
+function torchtest.log10()
+   testLogBase('log10', 10)
+end
+
+function torchtest.log2()
+   testLogBase('log2', 2)
+end
+
 function torchtest.sqrt()
    local f = loadstring(string.gsub(genericSingleOpTest, 'functionname', 'sqrt'))
    local maxerrc, maxerrnc = f()
@@ -945,6 +987,52 @@ function torchtest.remainder()
    local err = (res1-res2):abs():max()
 
    mytester:assertlt(err, precision, 'error in torch.remainder - scalar, non contiguous')
+end
+
+function torchtest.remainderLargeDivisor()
+   -- remainder times divisor does not fit in the integer type; the sign test must not overflow
+   local big = 2147483647
+   local x = torch.IntTensor{-2, 2, -3, 0, -big, big}
+   local expected = torch.IntTensor{big - 2, 2, big - 3, 0, 0, 0}
+   mytester:assertTensorEq(torch.remainder(x, big), expected, 0, 'error in torch.remainder - large divisor')
+   mytester:assertTensorEq(torch.cremainder(x, torch.IntTensor(6):fill(big)), expected, 0,
+                           'error in torch.cremainder - large divisor')
+   local y = torch.IntTensor{2, -2, 3, 0}
+   local expectedneg = torch.IntTensor{2 - big, -2, 3 - big, 0}
+   mytester:assertTensorEq(torch.remainder(y, -big), expectedneg, 0, 'error in torch.remainder - large negative divisor')
+   mytester:assertTensorEq(torch.cremainder(y, torch.IntTensor(4):fill(-big)), expectedneg, 0,
+                           'error in torch.cremainder - large negative divisor')
+   -- non contiguous
+   local z = torch.IntTensor(6, 2):fill(-2)
+   z:select(2, 1):remainder(big)
+   mytester:assertTensorEq(z:select(2, 1), torch.IntTensor(6):fill(big - 2), 0, 'error in torch.remainder - large divisor, non contiguous')
+   mytester:assertTensorEq(z:select(2, 2), torch.IntTensor(6):fill(-2), 0, 'torch.remainder changed other elements')
+end
+
+function torchtest.normAlongDimension()
+   for _, tensorType in ipairs{'torch.DoubleTensor', 'torch.FloatTensor'} do
+      local tol = tensorType == 'torch.FloatTensor' and 1e-4 or 1e-10
+      local x = torch.randn(5, 7, 3):type(tensorType)
+      x[2][3][1] = 0
+      for _, p in ipairs{0, 1, 2, 3, 4, 2.5} do
+         for dim = 1, 3 do
+            local res = torch.norm(x, p, dim)
+            local expected
+            if p == 0 then
+               expected = torch.ne(x, 0):type(tensorType):sum(dim)
+            else
+               expected = torch.abs(x):pow(p):sum(dim):pow(1 / p)
+            end
+            mytester:assertTensorEq(res, expected, tol, string.format('error in torch.norm(x, %g, %d) %s', p, dim, tensorType))
+         end
+         local all = torch.norm(x, p)
+         local expectedall = p == 0 and torch.ne(x, 0):sum() or torch.abs(x):pow(p):sum() ^ (1 / p)
+         mytester:assertlt(math.abs(all - expectedall), tol * 10, string.format('error in torch.norm(x, %g) %s', p, tensorType))
+      end
+      -- non contiguous input
+      local xt = x:transpose(1, 3)
+      mytester:assertTensorEq(torch.norm(xt, 3, 2), torch.abs(xt):pow(3):sum(2):pow(1 / 3), tol, 'error in torch.norm - non contiguous')
+   end
 end
 
 function torchtest.bitand()

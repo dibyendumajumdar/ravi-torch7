@@ -162,7 +162,7 @@ static void *_map_alloc(void* ctx_, ptrdiff_t size)
     }
     else
     {
-      THError("Excpected either TH_ALLOCATOR_MAPPED_EXCLUSIVE or TH_ALLOCATOR_MAPPED_NOCREATE");
+      THError("Expected either TH_ALLOCATOR_MAPPED_EXCLUSIVE or TH_ALLOCATOR_MAPPED_NOCREATE");
     }
 
     if (ctx->handle == NULL)
@@ -499,7 +499,7 @@ static void THRefcountedMapAllocator_free(void* ctx_, void* data) {
   if (THAtomicDecrementRef(&info->refcount)) {
     CloseHandle(ctx->handle);
   }
-  if(UnmapViewOfFile(data) == 0)
+  if(UnmapViewOfFile(((char*)data) - TH_ALLOC_ALIGNMENT) == 0)
     THError("could not unmap the shared memory file");
 #else /* _WIN32 */
 
