@@ -1301,6 +1301,51 @@ function torchtest.take()
    mytester:assert(not ok and tostring(msg):find(tostring(n + 1), 1, true) ~= nil, 'torch.take should name the bad index')
 end
 
+function torchtest.put()
+   for _, tensorType in ipairs{'torch.DoubleTensor', 'torch.FloatTensor', 'torch.IntTensor', 'torch.ByteTensor', 'torch.LongTensor'} do
+      local function fresh() return torch.Tensor{{10, 20, 30}, {40, 50, 60}}:type(tensorType) end
+      local index = torch.LongTensor{{1, 6}, {4, 2}}
+      local saved = index:clone()
+      local src = torch.Tensor{{1, 2}, {3, 4}}:type(tensorType)
+      local x = fresh()
+      local res = x:put(index, src)
+      mytester:asserteq(torch.pointer(res), torch.pointer(x), 'put should return the tensor itself')
+      mytester:assertTensorEq(x, torch.Tensor{{1, 4, 30}, {3, 50, 2}}:type(tensorType), 0, 'error in put')
+      mytester:assertTensorEq(index, saved, 0, 'put changed the index')
+      -- put is the reverse of take
+      mytester:assertTensorEq(x:take(index), src, 0, 'take after put')
+      -- function form; src may have another shape with the same number of elements
+      local y = fresh()
+      torch.put(y, index, src:view(4))
+      mytester:assertTensorEq(y, x, 0, 'error in torch.put')
+      -- accumulate adds, also for a repeated index
+      local z = fresh()
+      z:put(torch.LongTensor{2, 2, 5}, torch.Tensor{1, 2, 3}:type(tensorType), true)
+      mytester:assertTensorEq(z, torch.Tensor{{10, 23, 30}, {40, 53, 60}}:type(tensorType), 0, 'error in put with accumulate')
+      -- non-contiguous destination: elements are counted in row order of the view
+      local w = fresh()
+      w:t():put(torch.LongTensor{2, 6}, torch.Tensor{7, 8}:type(tensorType))
+      mytester:assertTensorEq(w, torch.Tensor{{10, 20, 30}, {7, 50, 8}}:type(tensorType), 0, 'error in put - non-contiguous')
+      -- non-contiguous index
+      local v = fresh()
+      v:put(torch.LongTensor{{1, 5}, {6, 5}}:select(2, 1), torch.Tensor{7, 8}:type(tensorType))
+      mytester:assertTensorEq(v, torch.Tensor{{7, 20, 30}, {40, 50, 8}}:type(tensorType), 0, 'error in put - non-contiguous index')
+      -- empty index: nothing happens
+      local u = fresh()
+      u:put(torch.LongTensor(), src.new())
+      mytester:assertTensorEq(u, fresh(), 0, 'put with an empty index')
+      -- errors: index out of range, sizes that do not match; the tensor is left alone
+      for _, bad in ipairs{0, -1, 7} do
+         local t = fresh()
+         mytester:assertError(function() t:put(torch.LongTensor{1, bad}, torch.Tensor{1, 2}:type(tensorType)) end,
+                              'put should fail for index ' .. bad)
+         mytester:assertTensorEq(t, fresh(), 0, 'put changed the tensor after an error')
+      end
+      mytester:assertError(function() fresh():put(torch.LongTensor{1, 2}, torch.Tensor{1, 2, 3}:type(tensorType)) end,
+                           'put should fail when src and index differ in size')
+   end
+end
+
 function torchtest.scatterAdd()
    for _, tensorType in ipairs{'torch.DoubleTensor', 'torch.FloatTensor', 'torch.IntTensor', 'torch.LongTensor'} do
       -- along dimension 2, with repeated indices

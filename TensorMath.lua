@@ -306,6 +306,34 @@ static void TH@T_take1__(TH@T *r_, TH@T *src, THLongTensor *index)
          {name=Tensor},
          {name="IndexTensor", noreadadd=true}})
 
+   -- THTensor_(put) is the reverse of take, with the same 0-based indices.
+   interface:print((string.gsub(
+                      [=[
+static void TH@T_put1__(TH@T *r_, THLongTensor *index, TH@T *src, int accumulate)
+{
+  ptrdiff_t n = TH@T_nElement(r_);
+  THLongTensor *index0;
+  if (THLongTensor_nElement(index) > 0) {
+    int64_t lo = THLongTensor_minall(index);
+    int64_t hi = THLongTensor_maxall(index);
+    if (lo < 1 || hi > n)
+      THError("index %lld is out of range: the tensor has %lld elements",
+              (long long)(lo < 1 ? lo : hi), (long long)n);
+  }
+  index0 = THLongTensor_new();
+  THLongTensor_add(index0, index, -1);
+  TH@T_put(r_, index0, src, accumulate);
+  THLongTensor_free(index0);
+}
+]=], '@T', Tensor)))
+
+   wrap("put",
+        cname("put1__"),
+        {{name=Tensor, returned=true},
+         {name="IndexTensor", noreadadd=true},
+         {name=Tensor},
+         {name="boolean", default=false}})
+
    wrap("dot",
         cname("dot"),
         {{name=Tensor},
