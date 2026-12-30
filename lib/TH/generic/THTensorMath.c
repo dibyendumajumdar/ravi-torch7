@@ -450,7 +450,11 @@ void THTensor_(put)(THTensor *tensor, THLongTensor *index, THTensor *src, int ac
     "src should have the same number of elements as index");
 
   index = THLongTensor_newContiguous(index);
-  src = THTensor_(newContiguous)(src);
+  /* Preserve source values when writes through another view can overwrite them. */
+  if (src->storage && src->storage == tensor->storage)
+    src = THTensor_(newClone)(src);
+  else
+    src = THTensor_(newContiguous)(src);
   real* data = THTensor_(data)(tensor);
   ptrdiff_t numel = THTensor_(nElement)(tensor);
   int is_contiguous = THTensor_(isContiguous)(tensor);

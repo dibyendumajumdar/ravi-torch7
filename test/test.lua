@@ -1346,6 +1346,54 @@ function torchtest.put()
    end
 end
 
+function torchtest.putSharedStorage()
+   for _, tensorType in ipairs{'torch.DoubleTensor', 'torch.FloatTensor', 'torch.IntTensor', 'torch.ByteTensor', 'torch.LongTensor'} do
+      local function tensor(values) return torch.Tensor(values):type(tensorType) end
+      for _, add in ipairs{false, true} do
+         local label = tensorType .. ' put, accumulate=' .. tostring(add)
+         local x = tensor{1, 2, 3}
+         local index = torch.LongTensor{3, 2, 1}
+         local saved = index:clone()
+         local result
+         if add then
+            result = x:put(index, x, true)
+         else
+            result = x:put(index, x)
+         end
+         mytester:asserteq(torch.pointer(result), torch.pointer(x), label .. ' return value')
+         mytester:assertTensorEq(index, saved, 0, label .. ' changed index')
+         mytester:assertTensorEq(x, tensor(add and {4, 4, 4} or {3, 2, 1}), 0, label .. ' self')
+
+         -- The first write overlaps the next source element.
+         local a = tensor{1, 2, 3, 4}
+         local dst = a:narrow(1, 2, 3)
+         local src = a:narrow(1, 1, 3)
+         result = torch.put(dst, torch.LongTensor{1, 2, 3}, src, add)
+         mytester:asserteq(torch.pointer(result), torch.pointer(dst), label .. ' view return value')
+         mytester:assertTensorEq(a, tensor(add and {1, 3, 5, 7} or {1, 1, 2, 3}), 0, label .. ' shifted views')
+
+         x = tensor{1, 2, 3}
+         x:put(torch.LongTensor{2, 2, 1}, x, add)
+         mytester:assertTensorEq(x, tensor(add and {4, 5, 3} or {3, 2, 3}), 0, label .. ' repeated index')
+
+         -- Compare the entire backing matrix with a separate source snapshot.
+         local function checkViews(name, views)
+            local m = tensor{{1, 2, 3}, {4, 5, 6}}
+            local expected = m:clone()
+            local out, input = views(m)
+            local ref, original = views(expected)
+            local idx = torch.range(1, input:nElement()):long()
+            ref:put(idx, original:clone(), add)
+            out:put(idx, input, add)
+            mytester:assertTensorEq(m, expected, 0, label .. ' ' .. name)
+         end
+         checkViews('transposed destination', function(m) return m:t(), m end)
+         checkViews('transposed source', function(m) return m, m:t() end)
+         checkViews('disjoint rows', function(m) return m[2], m[1] end)
+      end
+   end
+end
+
 function torchtest.scatterAdd()
    for _, tensorType in ipairs{'torch.DoubleTensor', 'torch.FloatTensor', 'torch.IntTensor', 'torch.LongTensor'} do
       -- along dimension 2, with repeated indices
