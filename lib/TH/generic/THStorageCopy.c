@@ -15,12 +15,21 @@ void THStorage_(copy)(THStorage *storage, THStorage *src)
   THStorage_(rawCopy)(storage, src->data);
 }
 
+/* See TH_COPY_CAST in THTensorCopy.c: a negative floating point value converted straight
+   to an unsigned type is undefined behaviour, so go through int64_t. */
+#undef TH_STORAGE_COPY_CAST
+#ifdef TH_REAL_IS_BYTE
+#define TH_STORAGE_COPY_CAST(x) ((real)(int64_t)(x))
+#else
+#define TH_STORAGE_COPY_CAST(x) ((real)(x))
+#endif
+
 #define IMPLEMENT_THStorage_COPY(TYPENAMESRC) \
 void THStorage_(copy##TYPENAMESRC)(THStorage *storage, TH##TYPENAMESRC##Storage *src) \
 { \
   ptrdiff_t i;                                                        \
   for(i = 0; i < storage->size; i++)                                  \
-    storage->data[i] = (real)src->data[i];                            \
+    storage->data[i] = TH_STORAGE_COPY_CAST(src->data[i]);                            \
 }
 
 #define IMPLEMENT_THStorage_COPY_FROM_HALF(TYPENAMESRC)		\
@@ -29,7 +38,7 @@ void THStorage_(copy##TYPENAMESRC)(THStorage *storage, TH##TYPENAMESRC##Storage 
   THArgCheck(storage->size == src->size, 2, "size mismatch"); \
   ptrdiff_t i;								\
   for(i = 0; i < storage->size; i++)					\
-    storage->data[i] = (real)TH_half2float(src->data[i]);		\
+    storage->data[i] = TH_STORAGE_COPY_CAST(TH_half2float(src->data[i]));		\
 }
 
 #define IMPLEMENT_THStorage_COPY_TO_HALF(TYPENAMESRC)		\

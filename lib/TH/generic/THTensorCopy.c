@@ -153,10 +153,19 @@ void THTensor_(copy)(THTensor *tensor, THTensor *src)
   }
 }
 
+/* A negative floating point value converted straight to an unsigned type is undefined
+   behaviour in C, and compilers differ. Going through int64_t makes it wrap. */
+#undef TH_COPY_CAST
+#ifdef TH_REAL_IS_BYTE
+#define TH_COPY_CAST(x) ((real)(int64_t)(x))
+#else
+#define TH_COPY_CAST(x) ((real)(x))
+#endif
+
 #define IMPLEMENT_THTensor_COPY(TYPENAMESRC, TYPE_SRC) \
 void THTensor_(copy##TYPENAMESRC)(THTensor *tensor, TH##TYPENAMESRC##Tensor *src) \
 { \
-  TH_TENSOR_APPLY2(real, tensor, TYPE_SRC, src, *tensor_data = (real)(*src_data);) \
+  TH_TENSOR_APPLY2(real, tensor, TYPE_SRC, src, *tensor_data = TH_COPY_CAST(*src_data);) \
 }
 
 #define IMPLEMENT_THTensor_COPY_TO_HALF(TYPENAMESRC, TYPE_SRC) \
@@ -168,7 +177,7 @@ void THTensor_(copy##TYPENAMESRC)(THTensor *tensor, TH##TYPENAMESRC##Tensor *src
 #define IMPLEMENT_THTensor_COPY_FROM_HALF(TYPENAMESRC, TYPE_SRC) \
 void THTensor_(copy##TYPENAMESRC)(THTensor *tensor, TH##TYPENAMESRC##Tensor *src) \
 { \
- TH_TENSOR_APPLY2(real, tensor, TYPE_SRC, src, *tensor_data = (real)TH_half2float(*src_data);) \
+ TH_TENSOR_APPLY2(real, tensor, TYPE_SRC, src, *tensor_data = TH_COPY_CAST(TH_half2float(*src_data));) \
 }
 
 #define IMPLEMENT_THTensor_COPY_TO_FROM_HALF(TYPENAMESRC, TYPE_SRC) \

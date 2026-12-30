@@ -2799,13 +2799,13 @@ void THTensor_(cmin)(THTensor *r, THTensor *t, THTensor *src) {
 void THTensor_(cmaxValue)(THTensor *r, THTensor *t, real value) {
   THTensor_(resizeAs)(r, t);
   TH_TENSOR_APPLY2(real, r, real, t,
-                   *r_data = *t_data > value ? *t_data : value;);
+                   *r_data = *t_data < value ? value : *t_data;);
 }
 
 void THTensor_(cminValue)(THTensor *r, THTensor *t, real value) {
   THTensor_(resizeAs)(r, t);
   TH_TENSOR_APPLY2(real, r, real, t,
-                   *r_data = *t_data < value ? *t_data : value;);
+                   *r_data = *t_data > value ? value : *t_data;);
 }
 
 void THTensor_(zeros)(THTensor *r_, THLongStorage *size)
@@ -2911,7 +2911,12 @@ void THTensor_(range)(THTensor *r_, accreal xmin, accreal xmax, accreal step)
   THArgCheck(((step > 0) && (xmax >= xmin)) || ((step < 0) && (xmax <= xmin))
               , 2, "upper bound and larger bound inconsistent with step sign");
 
-  size = (ptrdiff_t) (((xmax - xmin) / step) + 1);
+  THArgCheck((xmin - xmin == 0) && (xmax - xmax == 0), 1, "the bounds must be finite");
+  {
+    double size_d = ((double)(xmax - xmin) / step) + 1;
+    THArgCheck(size_d >= 0 && size_d <= (double)PTRDIFF_MAX, 1, "invalid size, possible overflow?");
+    size = (ptrdiff_t) size_d;
+  }
 
   if (THTensor_(nElement)(r_) != size) {
     THTensor_(resize1d)(r_, size);
@@ -2928,7 +2933,12 @@ void THTensor_(arange)(THTensor *r_, accreal xmin, accreal xmax, accreal step) {
   THArgCheck(((step > 0) && (xmax >= xmin)) || ((step < 0) && (xmax <= xmin))
               , 2, "upper bound and larger bound inconsistent with step sign");
 
-  size = (ptrdiff_t) ceil((double)(xmax - xmin) / step);
+  THArgCheck((xmin - xmin == 0) && (xmax - xmax == 0), 1, "the bounds must be finite");
+  {
+    double size_d = ceil((double)(xmax - xmin) / step);
+    THArgCheck(size_d >= 0 && size_d <= (double)PTRDIFF_MAX, 1, "invalid size, possible overflow?");
+    size = (ptrdiff_t) size_d;
+  }
 
   if (THTensor_(nElement)(r_) != size) {
     THTensor_(resize1d)(r_, size);
@@ -3833,6 +3843,7 @@ LAB_IMPLEMENT_BASIC_FUNCTION(tan,TH_MATH_NAME(tan))
 LAB_IMPLEMENT_BASIC_FUNCTION(atan,TH_MATH_NAME(atan))
 LAB_IMPLEMENT_BASIC_FUNCTION(tanh,TH_MATH_NAME(tanh))
 LAB_IMPLEMENT_BASIC_FUNCTION(erf,TH_MATH_NAME(erf))
+LAB_IMPLEMENT_BASIC_FUNCTION(erfc,TH_MATH_NAME(erfc))
 LAB_IMPLEMENT_BASIC_FUNCTION(erfinv,TH_erfinv)
 LAB_IMPLEMENT_BASIC_FUNCTION(sqrt,TH_MATH_NAME(sqrt))
 LAB_IMPLEMENT_BASIC_FUNCTION(rsqrt,TH_MATH_NAME(TH_rsqrt))
@@ -3976,9 +3987,9 @@ void THTensor_(norm)(THTensor *r_, THTensor *t, real value, int dimension, int k
   THTensor_(resize)(r_, dim, NULL);
   THLongStorage_free(dim);
 
-  #define DIM_REDUCE(reduce, transform) \
+  #define DIM_REDUCE(reduce, transform, init) \
     TH_TENSOR_DIM_APPLY2(real, t, real, r_, dimension,      \
-                         accreal sum = 0;                   \
+                         accreal sum = init;                 \
                          int64_t i;                         \
                          for(i = 0; i < t_size; i++) {      \
                            (reduce);                        \
@@ -3987,19 +3998,25 @@ void THTensor_(norm)(THTensor *r_, THTensor *t, real value, int dimension, int k
 
   if(value == 0) {
     DIM_REDUCE(sum += t_data[i*t_stride] != 0.0,
-               *r__data = sum);
+               *r__data = sum, 0);
   } else if (value == 1) {
     DIM_REDUCE(sum += TH_MATH_NAME(fabs)(t_data[i*t_stride]),
-               *r__data = sum);
+               *r__data = sum, 0);
   } else if (value == 2) {
     DIM_REDUCE(sum += t_data[i*t_stride] * t_data[i*t_stride],
-               *r__data = TH_MATH_NAME(sqrt)(sum));
+               *r__data = TH_MATH_NAME(sqrt)(sum), 0);
   } else if (value == 3) {
     DIM_REDUCE(sum += TH_MATH_NAME(fabs)(t_data[i*t_stride] * t_data[i*t_stride] * t_data[i*t_stride]),
-               *r__data = TH_MATH_NAME(pow)(sum, 1.0/3));
+               *r__data = TH_MATH_NAME(pow)(sum, 1.0/3), 0);
+  } else if (value == INFINITY) {
+    DIM_REDUCE(sum = THMax(sum, TH_MATH_NAME(fabs)(t_data[i*t_stride])),
+               *r__data = sum, 0);
+  } else if (value == -INFINITY) {
+    DIM_REDUCE(sum = THMin(sum, TH_MATH_NAME(fabs)(t_data[i*t_stride])),
+               *r__data = sum, INFINITY);
   } else {
     DIM_REDUCE(sum += TH_MATH_NAME(pow)(TH_MATH_NAME(fabs)(t_data[i*t_stride]), value),
-               *r__data = TH_MATH_NAME(pow)(sum, 1.0/value));
+               *r__data = TH_MATH_NAME(pow)(sum, 1.0/value), 0);
   }
 
   if (!keepdim) {
@@ -4023,6 +4040,13 @@ accreal THTensor_(normall)(THTensor *tensor, real value)
   } else if(value == 3) {
     TH_TENSOR_APPLY(real, tensor, accreal z = *tensor_data; sum += fabs(z*z*z););
     return TH_MATH_NAME(pow)(sum, 1.0/3);
+  } else if(value == INFINITY) {
+    TH_TENSOR_APPLY(real, tensor, sum = THMax(sum, TH_MATH_NAME(fabs)(*tensor_data)););
+    return sum;
+  } else if(value == -INFINITY) {
+    sum = INFINITY;
+    TH_TENSOR_APPLY(real, tensor, sum = THMin(sum, TH_MATH_NAME(fabs)(*tensor_data)););
+    return sum;
   } else {
     TH_TENSOR_APPLY(real, tensor, sum += TH_MATH_NAME(pow)(TH_MATH_NAME(fabs)(*tensor_data), value););
     return TH_MATH_NAME(pow)(sum, 1.0/value);
@@ -4031,7 +4055,7 @@ accreal THTensor_(normall)(THTensor *tensor, real value)
 
 void THTensor_(renorm)(THTensor *res, THTensor *src, real value, int dimension, real maxnorm)
 {
-  int i;
+  int64_t i;
   THTensor *rowR, *rowS;
 
   THArgCheck(dimension >= 0 && dimension < THTensor_(nDimension)(src), 3, "invalid dimension %d",
@@ -4056,11 +4080,15 @@ void THTensor_(renorm)(THTensor *res, THTensor *src, real value, int dimension, 
       TH_TENSOR_APPLY(real, rowS, norm += fabs(*rowS_data););
     } else if (value == 2) {
       TH_TENSOR_APPLY(real, rowS, accreal z = *rowS_data; norm += z*z;);
+    } else if (value == INFINITY) {
+      TH_TENSOR_APPLY(real, rowS, norm = THMax(norm, TH_MATH_NAME(fabs)(*rowS_data)););
     } else {
       TH_TENSOR_APPLY(real, rowS, norm += TH_MATH_NAME(pow)(TH_MATH_NAME(fabs)(*rowS_data), value););
     }
 
-    norm = pow(norm, 1/value);
+    if (value != INFINITY) {
+      norm = pow(norm, 1/value);
+    }
 
     if (norm > maxnorm)
     {
@@ -4081,11 +4109,29 @@ void THTensor_(renorm)(THTensor *res, THTensor *src, real value, int dimension, 
 
 accreal THTensor_(dist)(THTensor *tensor, THTensor *src, real value)
 {
-  real sum = 0;
-  TH_TENSOR_APPLY2(real, tensor, real, src,
-                   sum += TH_MATH_NAME(pow)(
-                     TH_MATH_NAME(fabs)(*tensor_data - *src_data), value););
-  return TH_MATH_NAME(pow)(sum, 1.0/value);
+  real sum;
+  if (value == INFINITY) {
+    sum = -1.0;
+    TH_TENSOR_APPLY2(real, tensor, real, src,
+                     sum = THMax(sum, TH_MATH_NAME(fabs)(*tensor_data - *src_data)););
+    return sum;
+  } else if (value == -INFINITY) {
+    sum = INFINITY;
+    TH_TENSOR_APPLY2(real, tensor, real, src,
+                     sum = THMin(sum, TH_MATH_NAME(fabs)(*tensor_data - *src_data)););
+    return sum;
+  } else if (value == 0.0) {
+    sum = 0.0;
+    TH_TENSOR_APPLY2(real, tensor, real, src,
+                     sum += (*tensor_data - *src_data != 0.0););
+    return sum;
+  } else {
+    sum = 0.0;
+    TH_TENSOR_APPLY2(real, tensor, real, src,
+                     sum += TH_MATH_NAME(pow)(
+                       TH_MATH_NAME(fabs)(*tensor_data - *src_data), value););
+    return TH_MATH_NAME(pow)(sum, 1.0/value);
+  }
 }
 
 accreal THTensor_(meanall)(THTensor *tensor)

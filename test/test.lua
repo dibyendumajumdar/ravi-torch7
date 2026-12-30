@@ -280,6 +280,116 @@ function torchtest.erf()
                    1e-14, 1e-6)
 end
 
+function torchtest.erfc()
+   testKnownValues('erfc', {0, 0.5, -0.5, 1, 2, -3},
+                   {1, 0.4795001221869535, 1.5204998778130465, 0.15729920705028513, 0.004677734981047266, 1.9999779095030014},
+                   1e-14, 1e-6)
+   -- accurate in the tail, where 1 - erf(x) is not
+   local y = torch.erfc(torch.Tensor{10})[1]
+   mytester:assertlt(math.abs(y - 2.088487583762545e-45) / 2.088487583762545e-45, 1e-10, 'torch.erfc is not accurate in the tail')
+   local x = torch.Tensor(50):uniform(-2, 2)
+   mytester:assertTensorEq(torch.erfc(x), torch.erf(x):mul(-1):add(1), 1e-12, 'torch.erfc is not 1 - torch.erf')
+end
+
+-- Fixes taken from PyTorch v0.4.1
+function torchtest.cmaxcminValueNaN()
+   local nan = 0/0
+   local x = torch.Tensor{nan, 1, -1}
+   local y = torch.cmax(x, 0)
+   mytester:assert(y[1] ~= y[1], 'torch.cmax(x, value) should keep a nan')
+   mytester:asserteq(y[2], 1, 'torch.cmax(x, value)')
+   mytester:asserteq(y[3], 0, 'torch.cmax(x, value)')
+   y = torch.cmin(x, 0)
+   mytester:assert(y[1] ~= y[1], 'torch.cmin(x, value) should keep a nan')
+   mytester:asserteq(y[2], 0, 'torch.cmin(x, value)')
+   mytester:asserteq(y[3], -1, 'torch.cmin(x, value)')
+end
+
+function torchtest.normInfinity()
+   for _, tname in ipairs{'torch.DoubleTensor', 'torch.FloatTensor'} do
+      local x = torch.Tensor{{1, -5, 3}, {2, 4, -1}}:type(tname)
+      mytester:asserteq(x:norm(math.huge), 5, 'infinity norm of all elements, ' .. tname)
+      mytester:assertTensorEq(x:norm(math.huge, 1):double(), torch.Tensor{{2, 5, 3}}, 0, 'infinity norm along dimension 1, ' .. tname)
+      mytester:assertTensorEq(x:norm(math.huge, 2):double(), torch.Tensor{{5}, {4}}, 0, 'infinity norm along dimension 2, ' .. tname)
+      -- rows whose largest absolute value is over 2 are scaled down to 2
+      local r = torch.renorm(x, math.huge, 1, 2):double()
+      mytester:assertTensorEq(r, torch.Tensor{{0.4, -2, 1.2}, {1, 2, -0.5}}, 1e-6, 'renorm with the infinity norm, ' .. tname)
+      r = torch.renorm(x, math.huge, 1, 10):double()
+      mytester:assertTensorEq(r, x:double(), 0, 'renorm with the infinity norm should leave small rows alone, ' .. tname)
+   end
+end
+
+function torchtest.copyNegativeToByte()
+   -- a negative floating point value wraps, the same on every compiler
+   for _, tname in ipairs{'torch.DoubleTensor', 'torch.FloatTensor'} do
+      local src = torch.Tensor{-1, -2, 3, -255.5}:type(tname)
+      local b = torch.ByteTensor(4):copy(src)
+      mytester:assertTensorEq(b, torch.ByteTensor{255, 254, 3, 1}, 0, 'copy of negative values to a ByteTensor from ' .. tname)
+      local s = torch.ByteStorage(4):copy(src:storage())
+      mytester:assertTensorEq(torch.ByteTensor(s), torch.ByteTensor{255, 254, 3, 1}, 0, 'copy of negative values to a ByteStorage from ' .. tname)
+   end
+end
+
+function torchtest.multinomialInfinity()
+   local ok, msg = pcall(torch.multinomial, torch.Tensor{1, math.huge, 1}, 1)
+   mytester:assert(not ok, 'torch.multinomial should reject an infinite probability')
+   mytester:assert(not ok and tostring(msg):find('infinity or NaN') ~= nil, 'torch.multinomial error message')
+   ok = pcall(torch.multinomial, torch.Tensor{1, 0/0, 1}, 1)
+   mytester:assert(not ok, 'torch.multinomial should reject a nan probability')
+   mytester:asserteq(torch.multinomial(torch.Tensor{0, 1, 0}, 1)[1], 2, 'torch.multinomial still works after a rejected call')
+end
+
+-- Fixes taken from PyTorch v1.0.0
+function torchtest.normalOnView()
+   -- a contiguous view of 16 elements or more that does not start at the
+   -- beginning of its storage: the values used to go to the start of the storage
+   for _, tname in ipairs{'torch.DoubleTensor', 'torch.FloatTensor'} do
+      local x = torch.Tensor(100):type(tname):zero()
+      local v = x:narrow(1, 51, 50)
+      v:normal(5, 1)
+      mytester:asserteq(x:narrow(1, 1, 50):ne(0):sum(), 0, 'normal() on a view wrote outside the view, ' .. tname)
+      mytester:asserteq(v:eq(0):sum(), 0, 'normal() on a view did not fill the view, ' .. tname)
+      mytester:assertlt(math.abs(v:mean() - 5), 1, 'normal() on a view, mean, ' .. tname)
+   end
+end
+
+function torchtest.distSpecialNorms()
+   for _, tname in ipairs{'torch.DoubleTensor', 'torch.FloatTensor'} do
+      local a = torch.Tensor{1, 5, 3, 7}:type(tname)
+      local b = torch.Tensor{2, 1, 3, 4}:type(tname)
+      mytester:asserteq(a:dist(b, math.huge), 4, 'dist with the infinity norm, ' .. tname)
+      mytester:asserteq(a:dist(b, -math.huge), 0, 'dist with the minus infinity norm, ' .. tname)
+      mytester:asserteq(a:dist(b, 0), 3, 'dist with the 0 norm, ' .. tname)
+      mytester:asserteq(a:dist(b, 1), 8, 'dist with the 1 norm, ' .. tname)
+      mytester:assertlt(math.abs(a:dist(b) - math.sqrt(26)), 1e-6, 'dist with the 2 norm, ' .. tname)
+
+      local x = torch.Tensor{{1, -5, 3}, {2, 4, -1}}:type(tname)
+      mytester:asserteq(x:norm(-math.huge), 1, 'minus infinity norm of all elements, ' .. tname)
+      mytester:assertTensorEq(x:norm(-math.huge, 1):double(), torch.Tensor{{1, 4, 1}}, 0, 'minus infinity norm along dimension 1, ' .. tname)
+      mytester:assertTensorEq(x:norm(-math.huge, 2):double(), torch.Tensor{{1}, {1}}, 0, 'minus infinity norm along dimension 2, ' .. tname)
+   end
+end
+
+function torchtest.multinomialNotEnoughCategories()
+   -- two categories can be drawn, three are asked for, without replacement
+   local p = torch.Tensor{0.5, 0, 0.5, 0}
+   local ok, msg = pcall(torch.multinomial, p, 3)
+   mytester:assert(not ok, 'torch.multinomial without replacement should reject more samples than categories with a probability')
+   mytester:assert(not ok and tostring(msg):find('not enough categories') ~= nil, 'torch.multinomial error message')
+   local s = torch.multinomial(p, 2):sort()
+   mytester:assertTensorEq(s, torch.LongTensor{1, 3}, 0, 'torch.multinomial without replacement')
+   mytester:asserteq(torch.multinomial(p, 3, true):nElement(), 3, 'torch.multinomial with replacement')
+end
+
+function torchtest.rangeNotFinite()
+   mytester:assertError(function() torch.range(1, math.huge) end, 'torch.range to infinity')
+   mytester:assertError(function() torch.range(0/0, 1) end, 'torch.range from nan')
+   mytester:assertError(function() torch.arange(1, math.huge) end, 'torch.arange to infinity')
+   mytester:assertError(function() torch.range(1, 1e30) end, 'torch.range with a size that overflows')
+   mytester:assertTensorEq(torch.range(1, 4), torch.Tensor{1, 2, 3, 4}, 0, 'torch.range')
+   mytester:assertTensorEq(torch.range(4, 1, -1.5), torch.Tensor{4, 2.5, 1}, 0, 'torch.range with a negative step')
+end
+
 function torchtest.erfinv()
    testKnownValues('erfinv', {0, 0.5, -0.5, 0.9, -0.99, 0.5204998778130465},
                    {0, 0.4769362762044699, -0.4769362762044699, 1.1630871536766743, -1.8213863677184496, 0.5},
