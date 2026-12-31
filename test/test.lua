@@ -4897,6 +4897,26 @@ function torchtest.logNormal()
     mytester:assertalmosteq(logt:std(), std, tolerance, 'standard deviation is wrong')
 end
 
+function torchtest.setnumthreads()
+   -- The count is also given to the BLAS library where that has its own threads.
+   -- Results must not depend on it, and the old count is put back.
+   local before = torch.getnumthreads()
+   local a, b = torch.DoubleTensor(60, 60), torch.DoubleTensor(60, 60)
+   local generator = torch.Generator()
+   torch.manualSeed(generator, 7)
+   a:uniform(generator, -1, 1)
+   b:uniform(generator, -1, 1)
+   local expected = torch.mm(a, b)
+   for _, n in ipairs{1, 2, before} do
+      torch.setnumthreads(n)
+      if before > 1 then
+         mytester:asserteq(torch.getnumthreads(), n, 'getnumthreads after setnumthreads')
+      end
+      mytester:assertTensorEq(torch.mm(a, b), expected, 1e-12, 'mm with ' .. n .. ' threads')
+   end
+   mytester:asserteq(torch.getnumthreads(), before, 'thread count restored')
+end
+
 function torch.test(tests)
    torch.setheaptracking(true)
    math.randomseed(os.time())

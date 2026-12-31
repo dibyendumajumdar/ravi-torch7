@@ -28,6 +28,11 @@ extern void MKL_Set_Num_Threads(int);
 extern int  MKL_Get_Max_Threads(void);
 #endif
 
+#ifdef TH_BLAS_OPEN
+// OpenBLAS has its own thread pool, which omp_set_num_threads does not reach
+extern void openblas_set_num_threads(int);
+#endif
+
 /* Torch Error Handling */
 static void defaultErrorHandlerFunction(const char *msg, void *data)
 {
@@ -341,7 +346,9 @@ void THSetNumThreads(int num_threads)
 #ifdef TH_BLAS_MKL
   MKL_Set_Num_Threads(num_threads);
 #endif
-
+#ifdef TH_BLAS_OPEN
+  openblas_set_num_threads(num_threads);
+#endif
 }
 
 int THGetNumThreads(void)
