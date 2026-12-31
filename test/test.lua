@@ -4884,14 +4884,17 @@ function torchtest.bernoulli()
 end
 
 function torchtest.logNormal()
-    local t = torch.FloatTensor(10, 10)
-    local mean, std = torch.uniform(), 0.1 * torch.uniform()
-    local tolerance = 0.02
-
-    t:logNormal(mean, std)
+    -- A private generator makes the sample independent of test order.
+    local generator = torch.Generator()
+    torch.manualSeed(generator, 211)
+    local mean, std = 0.5, 0.1
+    local t = torch.FloatTensor(64, 64)
+    t:logNormal(generator, mean, std)
     local logt = t:log()
+    -- The standard error of the mean is 0.1 / 64.
+    local tolerance = 0.01
     mytester:assertalmosteq(logt:mean(), mean, tolerance, 'mean is wrong')
-    mytester:assertalmosteq(logt:std(), std, tolerance, 'tolerance is wrong')
+    mytester:assertalmosteq(logt:std(), std, tolerance, 'standard deviation is wrong')
 end
 
 function torch.test(tests)
