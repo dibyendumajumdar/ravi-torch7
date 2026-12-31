@@ -41,17 +41,17 @@ IF(CMAKE_SYSTEM_NAME MATCHES "Linux")
    ENDIF (OMAP4_TRUE)
 
 ELSEIF(CMAKE_SYSTEM_NAME MATCHES "Darwin")
-   EXEC_PROGRAM("/usr/sbin/sysctl -n machdep.cpu.features" OUTPUT_VARIABLE
-      CPUINFO)
-
-   #neon instruction can be found on the majority part of modern ARM processor
-   STRING(REGEX REPLACE "^.*(neon).*$" "\\1" NEON_THERE ${CPUINFO})
-   STRING(COMPARE EQUAL "neon" "${NEON_THERE}" NEON_TRUE)
-   IF (NEON_TRUE)
+   # Apple Silicon always has NEON (asimd). The processor name is used, and not the
+   # sysctl machdep.cpu.features as before: that one exists only on Intel Macs.
+   IF (CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)")
+      set(ASIMD_FOUND true CACHE BOOL "ASIMD/NEON available on host")
       set(NEON_FOUND true CACHE BOOL "NEON available on host")
-   ELSE (NEON_TRUE)
+   ELSE ()
+      set(ASIMD_FOUND false CACHE BOOL "ASIMD/NEON available on host")
       set(NEON_FOUND false CACHE BOOL "NEON available on host")
-   ENDIF (NEON_TRUE)
+   ENDIF ()
+   set(CORTEXA8_FOUND   false CACHE BOOL "OMAP3 not available on host")
+   set(CORTEXA9_FOUND   false CACHE BOOL "OMAP4 not available on host")
 
 ELSEIF(CMAKE_SYSTEM_NAME MATCHES "Windows")
    # TODO
